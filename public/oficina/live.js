@@ -3,13 +3,13 @@ const names={stock:'Mercancía',history:'Expediciones',routes:'Transportes activ
 let groups={},info=null,loading=false,animation=null,current='',limit=40,stamp='',generation=0
 const busy=i=>true
 const areas=['routes','stock','expenses','invoices','invoices','invoices','']
-const profile=i=>areas[i]?browse(areas[i]):directory()
+const profile=i=>chat(i)
 const docks=()=>browse('routes')
 tags.forEach((b,i)=>{b.textContent=people[i][0];b.title=people[i][1]+' · '+(names[areas[i]]||'Resumen general')})
 const join=(...items)=>items.filter(x=>x!=null&&x!==''&&typeof x!=='object').join(' · ')
 const money=n=>typeof n==='number'?n.toLocaleString('es-ES',{style:'currency',currency:'EUR'}):''
 function row(key,a){
- if(key==='stock'||key==='history')return [join(a.buque,a.ref)||'Sin referencia',join(a.expediente,a.zona,a.estado),warehouseEntryCargoSummary(a),join(a.entrada||a.fechaRecepcion,a.peso,fmt(warehouseFloorArea(a))+' m² computables'),...(a.mercancias||[]).map(l=>join(l.descripcion,l.seguimiento,l.observaciones)),a.observaciones]
+ if(key==='stock'||key==='history')return [join(shipOf(a),a.ref)||'Sin referencia',join(a.expediente,a.zona,a.estado),warehouseEntryCargoSummary(a),join(a.entrada||a.fechaRecepcion,a.peso,fmt(warehouseFloorArea(a))+' m² computables'),...(a.mercancias||[]).map(l=>join(l.descripcion,l.seguimiento,l.observaciones)),a.observaciones]
  return [join(a.titulo||a.ruta||a.buque||a.nombre||a.name||a.cliente||a.concepto,a.numero||a.id||a.ref),join(a.expediente,a.estado||a.status,a.puerto,a.fecha,a.inicio||a.hora,a.asignado||a.conductor,a.vehiculo),join(a.tipoServicio,a.eta,a.concepto,a.vencimiento,money(a.importe),a.imo,a.mmsi,a.zona),join(a.cliente,a.proveedor,a.descripcion,a.destino,a.origen)]
 }
 function totals(){
@@ -33,7 +33,7 @@ function listRows(){
  $('list').innerHTML=items.slice(0,limit).map(([title,meta,...rest])=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
 }
 function clearView(message){
- clearInterval(animation);animation=null;groups={};routes=[];info=null
+ conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
  if(panel.open)panel.close();panel.innerHTML='';$('dashboard').hidden=true;$('gate').hidden=false
  $('gate').innerHTML=esc(message)+'<a href="/">Abrir Swiftport OS e iniciar sesión</a><button onclick="refresh()">Volver a comprobar</button>'
 }
@@ -59,11 +59,12 @@ async function refresh(){
   stamp='Consulta '+new Date().toLocaleTimeString('es-ES')
   $('sync').textContent=stamp+' · cada 45 s'
   $('capacity').innerHTML='<b>'+fmt(info.percent)+' %</b>Ocupación<progress max="100" value="'+info.percent+'"></progress><small>'+fmt(info.pallets)+' palés · '+fmt(info.packages)+' bultos · '+info.stock.length+' entradas</small>'
-  routes=info.routes.slice(0,2);slots=Math.max(0,Math.min(30,Math.ceil(info.area/EURO_PALLET_FLOOR_M2-1e-8)));painted=0
+  routes=info.routes.slice(0,2);mapCargo(info.stock,data.cases)
   c=bg.getContext('2d');c.clearRect(-242,0,1282,620);room();c=ctx;depot()
   $('gate').hidden=true;$('dashboard').hidden=false;layout();render()
   if(!animation)animation=setInterval(render,60)
-  if(panel.open){if(current==='all')directory();else{let q=$('query').value,scroll=$('list').scrollTop,focus=document.activeElement===$('query'),saved=limit;browse(current);limit=saved;$('query').value=q;listRows();$('list').scrollTop=scroll;if(focus)$('query').focus()}}
+  if(panel.open&&current==='cargo')panel.close()
+  if(panel.open&&current!=='chat'&&current!=='team'){if(current==='all')directory();else{let q=$('query').value,scroll=$('list').scrollTop,focus=document.activeElement===$('query'),saved=limit;browse(current);limit=saved;$('query').value=q;listRows();$('list').scrollTop=scroll;if(focus)$('query').focus()}}
  }catch(e){if(token===generation)clearView(e.message==='401'?'Inicia sesión en Swiftport OS para consultar la oficina.':e.message==='403'?'Esta vista de dirección requiere una cuenta de administrador.':'No se han podido consultar los datos. No se muestran cifras de ejemplo.')}
  finally{if(token===generation){loading=false;$('refresh').disabled=false}}
 }

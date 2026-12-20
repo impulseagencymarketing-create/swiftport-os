@@ -1,13 +1,15 @@
 const pt=(u,v)=>[320+u+v,388+(u-v)/2]
 function slab(u,v,a,b,h,top,l,rgt){box(...pt(u+a,v),a,b,h,top,l,rgt)}
 function stripe(u,v,a,b,color,w=2){line(...pt(u,v),...pt(a,b),color,w)}
-function parcel(u,v,z=0){
+function parcel(u,v,z=0,shelf=0){
+ const [cx,cy]=pt(u+17,v)
+ cargoHits.push({x:cx,y:cy-13-z-shelf-16,batch:cargoCells[painted-1]})
  c.save();c.translate(0,-z);slab(u,v,17,17,16,'#ffe0a2','#da9557','#bf703e')
  let [x,y]=pt(u+17,v);line(x-9,y-21,x+8,y-29,'#fff2c2',3);r(x-12,y-14,6,5,white);r(x-11,y-13,4,1,ink);c.restore()}
 function rack(u,v){
  for(let h of [0,28,56]){
  c.save();c.translate(0,-h);slab(u,v,76,23,4,'#758ca4','#f69945','#a55236')
- if(h<56)for(let j of [3,21,39,57]){if(painted++<slots)parcel(u+j,v+3,4)}
+ if(h<56)for(let j of [3,21,39,57]){if(painted++<slots)parcel(u+j,v+3,4,h)}
  c.restore()}
  for(let j of [0,38,76]){let [x,y]=pt(u+j,v);r(x-2,y-61,5,63,ink);r(x-1,y-60,2,60,'#597ba0');r(x-2,y-9,5,8,'#ffb937')}}
 function structure(){
@@ -23,7 +25,7 @@ function structure(){
  let [x,y]=pt(0,288);wall(x,y-93,191,94,ink);wall(x+2,y-89,187,86,'#7891a9');for(let j=4;j<190;j+=9)wall(x+j,y-86+j/2,2,82,'#92aac1');wall(x,y-96,191,5,'#c4daea')
  c.save();c.translate(x+38,y-69);c.transform(1,.5,0,1,0,0);r(0,0,110,23,ink);c.fillStyle='#8cffe0';c.font='bold 14px monospace';c.fillText('ALMACÉN',24,16);c.restore()
  rack(10,255);rack(96,255)
- for(let u of [18,58,98]){slab(u,19,37,37,4,'#c08c5f','#896047','#795545');for(let j of [0,18])for(let k of [0,18]){if(painted++<slots)parcel(u+j,19+k,4)};if(painted++<slots)parcel(u+9,28,20)}
+ for(let u of [18,58,98,138]){slab(u,19,37,37,4,'#c08c5f','#896047','#795545');for(let j of [0,18])for(let k of [0,18]){if(painted++<slots)parcel(u+j,19+k,4)}}
  for(let v of [75,213]){
  for(let j=-38;j<=38;j+=8)stripe(184,v+j,190,v+j+4,j%16===-6?'#ffcd42':ink,5)
  for(let a of [-39,39]){let [x,y]=pt(189,v+a);r(x-3,y-59,7,60,ink);r(x-2,y-58,4,56,'#6885a1');for(let j of [8,17,26])r(x-3,y-j,7,4,'#ffc540')}
