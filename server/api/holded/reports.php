@@ -14,7 +14,12 @@ try{
     if($kind==='context')respond(report_context(db()));
     $key=trim(config('holded_api_key'));
     if(!$key)respond(['error'=>'Holded sin configurar'],503);
-    respond(report_page($kind,$cursor,$key));
+    if(($_GET['legacy']??'')==='1')respond(report_legacy($kind,$key));
+    try{respond(report_page($kind,$cursor,$key));}
+    catch(RuntimeException $e){
+        if($kind==='issued'&&$cursor===''&&in_array($e->getCode(),[401,403],true))respond(report_legacy('issued',$key));
+        throw $e;
+    }
 }catch(Throwable $e){
     $reason=match($e->getCode()){401,403=>'Permiso de Holded insuficiente',429=>'Límite de Holded alcanzado',default=>'Lectura incompleta'};
     respond(['error'=>$reason],502);

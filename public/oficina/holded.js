@@ -101,8 +101,9 @@ async function loadReports(force=false){
  if(reportJob)return reportJob
  if(!force&&reportCache&&Date.now()-reportCache.time<300000)return reportCache
  const ctrl=new AbortController();reportAbort=ctrl
+ let legacy=false
  const get=async(kind,cursor='')=>{
-  const r=await fetch('/api/holded/reports.php?kind='+kind+'&cursor='+encodeURIComponent(cursor),{credentials:'same-origin',cache:'no-store',signal:ctrl.signal,redirect:'error'})
+  const r=await fetch('/api/holded/reports.php?kind='+kind+'&cursor='+encodeURIComponent(cursor)+(legacy?'&legacy=1':''),{credentials:'same-origin',cache:'no-store',signal:ctrl.signal,redirect:'error'})
   if([401,403].includes(r.status)){forgetReports();throw Error('Sesión de Finanzas o Administración requerida')}
   const data=await r.json()
   if(!r.ok)throw Error(data.error||'No disponible')
@@ -110,7 +111,15 @@ async function loadReports(force=false){
  }
  reportJob=(async()=>{
   const context=await get('context'),docs=[],errors=[]
-  const queue=Object.keys(holdedTypes)
+  let queue=Object.keys(holdedTypes).filter(k=>k!=='issued')
+  try{
+   const first=await get('issued')
+   legacy=first.legacy===true
+   docs.push(...first.items)
+   if(legacy)queue=['received','proforma','credit','refund']
+   let cursor=first.next,n=1
+   while(cursor){if(n++>=40)throw Error('Consulta truncada');const page=await get('issued',cursor);docs.push(...page.items);cursor=page.next}
+  }catch(e){if(ctrl.signal.aborted)throw e;errors.push('Emitidas: '+e.message)}
   async function worker(){
    while(queue.length&&!ctrl.signal.aborted){
     const kind=queue.shift()
@@ -126,7 +135,7 @@ async function loadReports(force=false){
   }
   await Promise.all([worker(),worker()])
   if(ctrl.signal.aborted)throw Error('Consulta cancelada')
-  reportCache={...matchReports(context,docs,errors),time:Date.now()}
+  reportCache={...matchReports(context,docs,errors),legacy,time:Date.now()}
   return reportCache
  })()
  try{return await reportJob}finally{if(ctrl===reportAbort)reportJob=null}

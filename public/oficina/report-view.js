@@ -6,7 +6,9 @@ const lines=(...v)=>v.map(html).join('<br>')
 const gain=n=>n==null?'—':'<span class="'+(n<0?'loss':'gain')+'">'+eur(n)+'</span>'
 const keys=Object.keys(holdedTypes)
 for(const k of keys)el('kind').add(new Option('Holded · '+holdedTypes[k],k))
+let page=0
 function clearReport(){
+ page=0;el('pages').style.display='none'
  for(const id of ['head','body','totals','warning','count','state'])el(id).textContent=''
 }
 function displayReport(){
@@ -18,6 +20,7 @@ function displayReport(){
  const linked=d=>d.refs.length===1&&match.get(d.refs[0])
  const unknown=data.docs.filter(d=>!d.void&&!linked(d))
  el('state').textContent='Consulta de las '+data.at+' · '+data.docs.length+' documentos de Holded · '+data.cases.length+' expedientes de Swiftport · '+unknown.length+' sin asignación única'
+ if(data.legacy)el('state').textContent+=' · API clásica. Borradores según disponibilidad de Holded. Tickets independientes no incluidos. Costes de Swiftport y facturas de compra.'
  el('warning').textContent=data.errors.length?'Consulta incompleta. Márgenes suspendidos. '+data.errors.join(' · '):''
  let columns=[],rows=[]
  el('totals').textContent=''
@@ -37,7 +40,10 @@ function displayReport(){
  }
  if(keys.includes(k)||['unlinked','costs'].includes(k))el('count').textContent=rows.length+' registros'
  el('head').innerHTML='<tr>'+columns.map(t=>'<th>'+t+'</th>').join('')+'</tr>'
- el('body').innerHTML=rows.length?rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+columns.length+'">Sin registros para esta selección.</td></tr>'
+ const size=20,max=Math.max(0,Math.ceil(rows.length/size)-1)
+ page=Math.min(max,page);el('pages').style.display=max?'flex':'none'
+ el('position').textContent='Página '+(page+1)+' de '+(max+1);el('prev').disabled=!page;el('next').disabled=page===max
+ el('body').innerHTML=rows.length?rows.slice(page*size,(page+1)*size).map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+columns.length+'">Sin registros para esta selección.</td></tr>'
 }
 let epoch=0
 async function refreshReport(){
@@ -48,7 +54,9 @@ async function refreshReport(){
  catch(e){if(id===epoch)el('state').textContent='Consulta no disponible. '+e.message}
  finally{if(id===epoch)el('refreshReport').disabled=false}
 }
-el('kind').onchange=el('search').oninput=displayReport
+el('kind').onchange=el('search').oninput=()=>{page=0;displayReport()}
+el('prev').onclick=()=>{page--;displayReport()}
+el('next').onclick=()=>{page++;displayReport()}
 el('refreshReport').onclick=refreshReport
 function lockReport(){epoch++;forgetReports();clearReport();el('search').value=''}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockReport();else refreshReport()})

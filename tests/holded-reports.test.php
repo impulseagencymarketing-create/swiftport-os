@@ -11,3 +11,5 @@ $doc['status']='cancelled';
 verify(report_document($doc,'issued')['void']);
 verify(REPORT_TYPES['draft'][1]==='draft'&&REPORT_TYPES['received'][1]==='approved');
 echo "Holded OK\n";
+$legacy=report_legacy_document(['id'=>'D','docNumber'=>'','isDraft'=>true,'contactName'=>'Norte','products'=>[['desc'=>'SW-2026-002']],'date'=>1767312000,'subtotal'=>90,'currency'=>'eur'],'issued');
+verify($legacy['kind']==='draft'&&$legacy['party']==='Norte'&&$legacy['refs']===['SW-2026-002']&&$legacy['amount']===90.0);

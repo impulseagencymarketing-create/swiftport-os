@@ -94,3 +94,43 @@ function report_context(PDO $pdo): array {
     }
     return compact('cases','invoices');
 }
+// Same legacy read API used by holded/status.php. Never issue document mutations.
+function report_legacy_document(array $doc,string $kind): array {
+    $date=$doc['date']??'';
+    if(is_numeric($date))$date=(new DateTimeImmutable('@'.(int)$date))->setTimezone(new DateTimeZone('Europe/Madrid'))->format('Y-m-d');
+    $number=report_str($doc['docNumber']??$doc['invoiceNum']??$doc['number']??'');
+    $draft=in_array($doc['isDraft']??$doc['draft']??false,[true,1,'1','true'],true)||strtolower(report_str($doc['status']??''))==='draft';
+    if($number===''&&!isset($doc['isDraft'])&&!isset($doc['draft']))$draft=true;
+    if($kind==='issued'&&$draft)$kind='draft';
+    if($kind==='received'&&$draft)$kind='purchaseDraft';
+    $doc['document_number']=$number;
+    $doc['date']=$date;
+    $doc['contact_name']=$doc['contactName']??$doc['contact_name']??'';
+    $doc['description']=$doc['desc']??$doc['description']??'';
+    $doc['source_id']=$doc['fromId']??$doc['sourceId']??$doc['proformId']??$doc['proformaId']??null;
+    $doc['lines']=array_map(static fn($l)=>['name'=>$l['name']??'','description'=>$l['desc']??$l['description']??''],$doc['products']??$doc['lines']??[]);
+    if(!isset($doc['tax'])&&isset($doc['taxes'])&&is_numeric($doc['taxes']))$doc['tax']=$doc['taxes'];
+    if($kind==='proforma'&&in_array($doc['billed']??false,[1,true,'1'],true))$doc['status']='billed';
+    $doc['cancelled']=!empty($doc['cancelled'])||!empty($doc['isCancelled'])||!empty($doc['isDeleted']);
+    return report_document($doc,$kind);
+}
+function report_legacy(string $kind,string $key): array {
+    $paths=['issued'=>'invoice','received'=>'purchase','proforma'=>'proform','credit'=>'creditnote','refund'=>'purchaserefund'];
+    if(!isset($paths[$kind]))throw new RuntimeException('unsupported');
+    $ch=curl_init('https://api.holded.com/api/invoicing/v1/documents/'.$paths[$kind].'?sort=created-desc');
+    curl_setopt_array($ch,[CURLOPT_HTTPGET=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>28,
+        CURLOPT_HTTPHEADER=>['Accept: application/json','key: '.$key]]);
+    $raw=curl_exec($ch);
+    $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if(!$raw||$status!==200)throw new RuntimeException('Holded',$status);
+    $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+    if(!is_array($data)||!array_is_list($data))throw new RuntimeException('format');
+    $items=[];
+    foreach($data as $doc){
+        $r=report_legacy_document($doc,$kind);
+        if($r['id']==='')throw new RuntimeException('format');
+        $items[]=$r;
+    }
+    return ['items'=>$items,'next'=>'','legacy'=>true];
+}
