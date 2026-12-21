@@ -2,10 +2,9 @@ const fmt=n=>n.toLocaleString('es-ES',{maximumFractionDigits:2})
 const names={stock:'Mercancía',history:'Expediciones',routes:'Transportes activos',transports:'Transportes',cases:'Expedientes',calendarEvents:'Calendario',vessels:'Buques',providers:'Transportistas',customs:'Aduanas',clients:'Clientes',invoices:'Facturación',expenses:'Gastos'}
 let groups={},info=null,loading=false,animation=null,current='',limit=40,stamp='',generation=0
 const busy=i=>true
-const areas=['routes','stock','expenses','invoices','invoices','invoices','']
 const profile=i=>chat(i)
 const docks=()=>browse('routes')
-tags.forEach((b,i)=>{b.textContent=people[i][0];b.title=people[i][1]+' · '+(names[areas[i]]||'Resumen general')})
+tags.forEach((b,i)=>{b.textContent=people[i][0];b.title=people[i][1]+' · '+(i===boss?'Resumen general':'Solo lectura')})
 const join=(...items)=>items.filter(x=>x!=null&&x!==''&&typeof x!=='object').join(' · ')
 const money=n=>typeof n==='number'?n.toLocaleString('es-ES',{style:'currency',currency:'EUR'}):''
 function row(key,a){
@@ -18,7 +17,7 @@ function totals(){
 }
 function directory(){
  current='all'
- show('<h2>Resumen de Swiftport OS</h2>','<small>'+stamp+'</small>'+totals()+'<div class="counts">'+Object.keys(names).map(k=>'<button onclick="browse(\''+k+'\')">'+names[k]+' <b>'+(groups[k]?.length??'—')+'</b></button>').join('')+'</div><p style="margin-top:16px"><a href="/">Abrir todas las secciones de Swiftport OS</a></p>')
+ show('<h2>Resumen de Swiftport OS</h2>','<small>'+stamp+'</small>'+totals()+'<div class="counts">'+Object.keys(names).map(k=>'<button onclick="browse(\''+k+'\')">'+names[k]+' <b>'+(groups[k]?.length??'—')+'</b></button>').join('')+'</div><p style="margin-top:16px"><a href="/">Abrir todas las secciones de Swiftport OS</a></p><details><summary>Consultas de esta sesión · '+audit.length+'</summary><small>Últimas 100 acciones. Se borran al ocultar la oficina.</small>'+audit.map(entry=>'<div class="card">'+esc(entry.join(" · "))+"</div>").join("")+'</details>')
 }
 function browse(k){
  current=k;limit=40
@@ -33,7 +32,7 @@ function listRows(){
  $('list').innerHTML=items.slice(0,limit).map(([title,meta,...rest])=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
 }
 function clearView(message){
- for(const controller of runningTeam)controller.abort();useTeam=false;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
+ for(const controller of runningTeam)controller.abort();useTeam=false;audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
  if(panel.open)panel.close();panel.innerHTML='';$('dashboard').hidden=true;$('gate').hidden=false
  $('gate').innerHTML=esc(message)+'<a href="/">Abrir Swiftport OS e iniciar sesión</a><button onclick="refresh()">Volver a comprobar</button>'
 }

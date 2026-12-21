@@ -67,3 +67,29 @@ test('La orientación externa solo recibe el área, nunca la consulta ni los dat
  assert.match(run('record[3]'),/agotada/)
  assert.equal(run('record[1]'),'12345 euros')
 })
+test('Cada operación solo admite el perfil asignado, antes de leer los datos',()=>{
+ const run=office()
+ run("info={};groups=new Proxy({},{get(){throw Error('lectura indebida')}})")
+ const keys=[['routes','agenda'],['stock','capacity'],['expenses'],['billing'],['finance','costs'],['collections']]
+ for(const [owner,list] of keys.entries())for(const key of list)for(let i=0;i<7;i++){
+  if(i!==owner)assert.equal(run("readDepartment("+i+",'"+key+"','')"),null)
+ }
+ for(let i=0;i<6;i++)assert.equal(run('suggestions['+i+'].every(q=>operations['+i+'].has(operation('+i+',normalize(q))))'),true,'perfil '+i)
+ assert.match(run("answer(1,'¿Qué queda pendiente de facturar?')"),/Lucía/)
+ assert.match(run("answer(3,'¿Qué mercancía hay en almacén?')"),/Moises/)
+ assert.match(run("answer(5,'Borra la factura 8076')"),/No he cambiado/)
+ assert.doesNotMatch(run('JSON.stringify(audit)'),/8076|Borra|mercancía/)
+})
+test('Los listados excluyen campos privados y el resumen financiero solo presenta totales',()=>{
+ const run=office()
+ run(`info={area:0,percent:0,pallets:0,packages:0,long:0,stock:[{buque:'Atlas',cliente:'PRIVADO',mercancias:[{tipo:'caja',seguimiento:'PRIVADO'}]}]}
+ groups={expenses:[{proveedor:'PRIVADO',importe:1}],cases:[],calendarEvents:[{titulo:'PRIVADO'},{tipoServicio:'Transporte',asignado:'Giani',titulo:'PRIVADO'}],invoices:[{estado:'Facturado',numero:'F1',importe:80,expediente:'PRIVADO'},{estado:'Borrador',numero:'PRIVADO',importe:13}]}`)
+ for(const i of [0,1,4,5])assert.doesNotMatch(run('answer('+i+',suggestions['+i+']['+(i===0||i===5?1:0)+'])'),/PRIVADO/)
+ assert.match(run("answer(4,'resumen financiero')"),/80/)
+ assert.match(run("answer(5,'facturas facturadas')"),/F1/)
+ run("chat(1);useTeam=true;fetch=()=>{throw Error('salida indebida')};ask('modifica la mercancía');ask('facturas');directory()")
+ assert.equal(run("runningTeam.size"),0)
+ assert.doesNotMatch(run("panel.innerHTML"),/modifica la mercancía/)
+ run("clearView('fin')")
+ assert.equal(run('audit.length'),0)
+})

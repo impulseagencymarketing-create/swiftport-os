@@ -2,10 +2,10 @@
 const suggestions=[
  ['¿Qué transportes tenemos activos?','¿Qué hay en el calendario hoy?'],
  ['¿Qué mercancía tenemos en el almacén?','¿Cuánto espacio queda?','¿Qué buques tenemos?'],
- ['¿Qué gastos tenemos?','¿Qué hay pendiente de facturar?'],
+ ['¿Qué gastos tenemos?','¿Qué proveedores figuran en los gastos?'],
  ['¿Qué tenemos pendiente de facturar?','¿Qué expedientes están sin factura?'],
- ['¿Cuánto queda por facturar?','¿Qué gastos hay?'],
- ['¿Qué facturas figuran como cobradas?','¿Qué facturas figuran como facturadas?']
+ ['¿Cuál es el resumen financiero?','¿Qué gastos totales hay?'],
+ ['¿Qué facturas figuran como cobradas?','¿Qué facturas figuran como facturadas?','¿Qué vencimientos hay?']
 ]
 let conversations=people.map(()=>[]),speaker=0
 const normalize=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
@@ -31,7 +31,7 @@ function billingSnapshot(cases,invoices){
 }
 function scopeOf(q,rows,fields){
  const padded=' '+q+' '
- const explicit=q.match(/(?:^| )(?:para el buque|del buque|de la nave|del cliente|del expediente|de la referencia|buscar|busca) (.+)$/)?.[1]
+ const explicit=q.match(/(?:^| )(?:para el buque|del buque|de la nave|del proveedor|del conductor|del cliente|del expediente|de la referencia|buscar|busca) (.+)$/)?.[1]
  const match=(a,s)=>fields(a).some(v=>normalize(v).includes(s))
  if(explicit)return rows.filter(a=>match(a,explicit))
  const terms=[...new Set(rows.flatMap(fields).map(normalize).filter(s=>s.length>2&&padded.includes(' '+s+' ')))]
@@ -41,66 +41,114 @@ function scopeOf(q,rows,fields){
 }
 const bullet=lines=>lines.length?'\n'+lines.map(s=>'• '+s).join('\n'):''
 const associated=a=>caseIndex.get(refKey(a.expediente))
-const identity=a=>[a.id,a.ref,a.buque,a.expediente,a.cliente,a.zona,a.conductor,a.vehiculo,associated(a)?.buque,associated(a)?.cliente]
-function answer(i,text){
- const q=normalize(text),suggest=()=> 'Puedo consultar los datos de Swiftport. Prueba con «'+suggestions[i][0]+'» o usa los botones del chat.'
- if(!q||!info)return 'No hay una consulta actualizada. Pulsa Actualizar.'
- if(/\b(hola|buenos dias|buenas)\b/.test(q)&&q.split(' ').length<=3)return 'Hola, soy '+people[i][0]+'. '+suggest()
- if(/\b(crea|envia|elimina|borra|registra|modifica|emite|haz una|marca como)\b/.test(q))return 'Solo tengo acceso de consulta. No he cambiado ningún registro.'
- if(/capacidad|ocupacion|espacio|huecos|plazas|sitio queda/.test(q)){
+// The director's page owns the snapshot. Each operation selects its own fields.
+// No agent receives the snapshot, session, user text or resulting records.
+const audit=[]
+const operations=[
+ ['routes','agenda'],['stock','capacity'],['expenses'],['billing'],['finance','costs'],['collections']
+].map(keys=>new Set(keys))
+const labels={routes:'Transportes',agenda:'Agenda de tráfico',stock:'Mercancía',capacity:'Capacidad',expenses:'Gastos',billing:'Pendientes de facturar',finance:'Resumen financiero',costs:'Gastos totales',collections:'Cobros y vencimientos'}
+function operation(i,q){
+ if(/\b(crea|crear|envia|enviar|elimina|borra|registra|modifica|cambia|edita|actualiza|emite|haz una|marca|cobra|paga|anula|guarda|archiva|factura el|mueve)\b/.test(q))return 'write'
+ const matches=[]
+ if(/capacidad|ocupacion|espacio|huecos|plazas|sitio queda/.test(q))matches.push('capacity')
+ else if(/mercancia|almacen|stock|bulto|palets?\b|pales?\b|caja|recepcion|zona|ubicacion|\balm \d/.test(q))matches.push('stock')
+ if(/calendario|agenda|eventos/.test(q))matches.push('agenda')
+ else if(/transporte|ruta|camion|conductor|viaje/.test(q))matches.push('routes')
+ if(/cobrad|cobrar|vencim|vencid|cobros|pagos?|pagad|facturad[oa]s?\b/.test(q)&&!/sin factur|no factur|pendiente.*facturar/.test(q))matches.push('collections')
+ else if(/factur|holded|borrador/.test(q))matches.push('billing')
+ if(/finanz|financier|ingresos|margen|balance/.test(q))matches.push('finance')
+ if(/gasto|coste|proveedor/.test(q)&&!matches.includes('finance')&&!matches.includes('collections'))matches.push(i===4&&!/proveedor|detalle|desglose|expediente|cliente/.test(q)?'costs':'expenses')
+ if(matches.length>1)return 'mixed'
+ if(matches.length)return matches[0]
+ if(/buque|barco/.test(q)||i===1&&/que hay|que tenemos|que queda|donde esta/.test(q))return 'stock'
+ if(i===3&&/pendiente/.test(q))return 'billing'
+ return ''
+}
+const booked=a=>a.holdedBilledVerified===true&&a.holdedPriceVerified===true&&a.holdedInvoicedAmount!=null?numeric(a.holdedInvoicedAmount):revenue(a)
+const expenseValue=a=>numeric(a.importe??a.amount)
+function readDepartment(i,key,q){
+ if(!Number.isInteger(i)||!operations[i]?.has(key))return null
+ switch(key){
+ case 'capacity':{
   const free=WAREHOUSE_OPERATIONAL_M2-info.area
-  return 'El almacén está al '+fmt(info.percent)+' %. '+(free>=0?'Quedan '+fmt(free)+' m² operativos libres.':'Se supera el límite en '+fmt(-free)+' m².')+' Hay '+fmt(info.pallets)+' palés y '+fmt(info.long)+' m² de material largo. El límite equivale a 30 europalés.'
+  return 'El almacén está al '+fmt(info.percent)+' %. '+(free>=0?'Quedan '+fmt(free)+' m² operativos libres.':'Se supera el límite en '+fmt(-free)+' m².')+' Hay '+fmt(info.pallets)+' palés y '+fmt(info.long)+' m² de material largo.'
  }
- if(/factur|cobrad|cobrar|vencim|holded|cobros|pendiente de pago/.test(q)||i===3&&/pendiente|borrador/.test(q)){
-  if(!Array.isArray(groups.invoices))return 'No he podido consultar Facturación. No puedo confirmar los importes ni los pendientes.'
-  if(/por cobrar|pendiente.*cobr|pendiente de pago|vencid|vencim|cobros/.test(q))return 'El estado de una factura no confirma el saldo bancario. Puedo listar las que figuran como facturadas o cobradas.'
-  const line=a=>join(a.numero||a.id,a.cliente,a.expediente,associated(a)?.buque,money(revenue(a)),a.estado)
-  const state=/cobrad/.test(q)?'Cobrado':/facturad[oa]s?\b/.test(q)&&!/sin factur|no factur|pendiente/.test(q)?'Facturado':/enviad.*holded/.test(q)?'Enviado a Holded':''
-  if(state){
-   const items=scopeOf(q,groups.invoices.filter(a=>!a.groupedInto&&a.estado===state),identity)
-   return items.length+' documentos con estado «'+state+'» por '+money(items.reduce((n,a)=>n+revenue(a),0))+'.'+bullet(items.map(line))
+ case 'stock':{
+  const stock=info.stock.map(a=>({ref:a.ref,buque:shipOf(a),zona:a.zona,estado:a.estado,bultos:a.bultos,peso:a.peso,
+   mercancias:Array.isArray(a.mercancias)?a.mercancias.filter(Boolean).map(({tipo,cantidad,peso})=>({tipo,cantidad,peso})):[]}))
+  const items=scopeOf(q,stock,a=>[a.ref,a.buque,a.zona])
+  if(!items.length)return stock.length?'No encuentro entradas activas para esa búsqueda.':'Ahora mismo no hay entradas activas en el almacén.'
+  const boats=new Map()
+  for(const a of items){
+   if(!boats.has(a.buque))boats.set(a.buque,[])
+   boats.get(a.buque).push(a)
   }
+  return 'Hay '+items.length+' entradas con '+fmt(items.reduce((s,a)=>s+numeric(a.bultos),0))+' bultos en total.\n'+Array.from(boats,([name,batch])=>'\n'+name+bullet(batch.map(a=>join(a.ref,a.zona,warehouseEntryCargoSummary(a),a.estado)))).join('\n')
+ }
+ case 'agenda':{
+  if(!groups.calendarEvents)return 'No hay datos del calendario disponibles.'
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date())
+  const events=groups.calendarEvents.filter(a=>(/^transporte/i.test(a.tipoServicio)||a.transporte)&&(!q.includes('hoy')||a.fecha===today))
+  return 'Transportes en agenda'+(q.includes('hoy')?' hoy':'')+': '+events.length+'.'+bullet(events.map(a=>join(a.fecha,a.inicio,a.tipoServicio,a.asignado,a.estado)))
+ }
+ case 'routes':{
+  if(!groups.transports)return 'No hay datos de transporte disponibles.'
+  const items=scopeOf(q,groups.routes,a=>[a.id,a.ruta,a.conductor,a.vehiculo])
+  return 'Transportes activos: '+items.length+'.'+bullet(items.map(a=>join(a.id,a.ruta,a.hora,a.conductor,a.vehiculo,a.estado)))
+ }
+ case 'expenses':{
+  const items=scopeOf(q,groups.expenses,a=>[a.expediente,a.proveedor])
+  if(/proveedor/.test(q))return 'Proveedores con gastos registrados'+bullet([...new Set(items.map(a=>a.proveedor).filter(Boolean))])
+  return 'Gastos registrados: '+items.length+' por '+money(items.reduce((s,a)=>s+expenseValue(a),0))+'.'+bullet(items.map(a=>join(a.expediente,a.proveedor,a.concepto,a.fecha,money(expenseValue(a)))))
+ }
+ case 'costs':
+ case 'finance':{
+  const costs='Gastos registrados: '+money(groups.expenses.reduce((s,a)=>s+expenseValue(a),0))+'.'
+  if(key==='costs')return costs
+  if(!Array.isArray(groups.invoices))return costs+' Facturación no disponible.'
+  const total=groups.invoices.filter(a=>!a.groupedInto&&['Facturado','Cobrado'].includes(a.estado)).reduce((n,a)=>n+booked(a),0)
+  return 'Total de documentos en estado Facturado o Cobrado: '+money(total)+'. '+costs+' Estas cifras no indican el saldo bancario.'
+ }
+ case 'collections':{
+  if(!Array.isArray(groups.invoices))return 'No he podido consultar los cobros.'
+  if(/pagos?|pagad|por cobrar|pendiente.*cobr|vencid/.test(q))return 'No puedo confirmar pagos, deudas ni saldos vencidos. Puedo consultar estados de facturas y vencimientos registrados.'
+  const due=/vencim|vencid/.test(q)
+  const state=/cobrad/.test(q)?'Cobrado':'Facturado'
+  const items=scopeOf(q,groups.invoices.filter(a=>!a.groupedInto&&a.estado===state&&(!due||a.vencimiento)),a=>[a.numero||a.id,a.cliente])
+  return items.length+' documentos con estado «'+state+'»'+(due?' y vencimiento registrado':'')+' por '+money(items.reduce((n,a)=>n+booked(a),0))+'.'+bullet(items.map(a=>join(a.numero||a.id,a.cliente,money(booked(a)),a.vencimiento)))+'\nEl estado no confirma el saldo pendiente ni los pagos a proveedores.'
+ }
+ case 'billing':{
+  if(!Array.isArray(groups.invoices))return 'No he podido consultar Facturación. No puedo confirmar los importes ni los pendientes.'
   const b=billingSnapshot(groups.cases,groups.invoices)
-  const selected=new Set(scopeOf(q,[...b.pending,...b.without],identity))
+  const selected=new Set(scopeOf(q,[...b.pending,...b.without],a=>[a.numero,a.id,a.expediente,a.cliente,a.buque||associated(a)?.buque]))
   const pending=b.pending.filter(a=>selected.has(a)),without=b.without.filter(a=>selected.has(a))
   const ready='Expedientes listos sin factura: '+without.length+'.'+bullet(without.map(a=>join(a.id,a.buque,a.cliente)))
   if(/sin factura|sin documento/.test(q))return ready
-  return 'Documentos pendientes de facturar: '+pending.length+' por '+money(pending.reduce((n,a)=>n+revenue(a),0))+'.'+bullet(pending.map(line))+'\n\n'+ready+(without.length?'\nEstos expedientes no están incluidos en el importe.':'')
+  return 'Documentos pendientes de facturar: '+pending.length+' por '+money(pending.reduce((n,a)=>n+revenue(a),0))+'.'+bullet(pending.map(a=>join(a.numero||a.id,a.cliente,a.expediente,a.buque||associated(a)?.buque,money(revenue(a)),a.estado)))+'\n\n'+ready+(without.length?'\nEstos expedientes no están incluidos en el importe.':'')
  }
- if(/gasto|coste|proveedor/.test(q)){
-  const items=scopeOf(q,groups.expenses,identity)
-  return 'Gastos registrados: '+items.length+' por '+money(items.reduce((s,a)=>s+numeric(a.importe??a.amount),0))+'.'+bullet(items.map(a=>join(a.expediente,a.proveedor,a.concepto,a.fecha,money(numeric(a.importe??a.amount)))))
  }
- if(/calendario|agenda|eventos/.test(q)){
-  if(!groups.calendarEvents)return 'No hay datos del calendario disponibles.'
-  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date())
-  const events=groups.calendarEvents.filter(a=>!q.includes('hoy')||a.fecha===today)
-  return 'Eventos '+(q.includes('hoy')?'de hoy':'registrados')+': '+events.length+'.'+bullet(events.map(a=>join(a.fecha,a.inicio,a.titulo,a.asignado,a.estado)))
- }
- if(/transporte|ruta|camion|conductor|viaje/.test(q)){
-  if(!groups.transports)return 'No hay datos de transporte disponibles.'
-  const items=scopeOf(q,groups.routes,identity)
-  return 'Transportes activos: '+items.length+'.'+bullet(items.map(a=>join(a.id,a.ruta,a.hora,a.conductor,a.vehiculo,a.estado)))
- }
- if(/mercancia|almacen|stock|bulto|pale[t]?s?\b|caja|buque|barco|recepcion|zona|ubicacion|\balm \d/.test(q)||i===1&&/que hay|que tenemos|que queda|donde esta/.test(q)){
-  const items=scopeOf(q,info.stock,identity)
-  if(!items.length)return info.stock.length?'No encuentro entradas activas para esa búsqueda.':'Ahora mismo no hay entradas activas en el almacén.'
-  const boats=new Map()
-  for(const a of items){
-   const key=shipOf(a)
-   if(!boats.has(key))boats.set(key,[])
-   boats.get(key).push(a)
-  }
-  const total=items.reduce((s,a)=>s+numeric(a.bultos),0)
-  return 'Hay '+items.length+' entradas con '+fmt(total)+' bultos en total.\n'+Array.from(boats,([name,batch])=>'\n'+name+bullet(batch.map(a=>join(a.ref,a.zona,warehouseEntryCargoSummary(a),a.estado)))).join('\n')
- }
- return suggest()
 }
+function consult(i,text){
+ const q=normalize(text)
+ if(!info||!Number.isInteger(i)||!operations[i])return {reply:'Consulta no disponible.'}
+ const key=operation(i,q)
+ const reply=readDepartment(i,key,q)
+ const allowed=reply!=null
+ audit.unshift([new Date().toLocaleTimeString('es-ES'),people[i][0],allowed?labels[key]:key==='write'?'Cambio bloqueado':key?'Fuera del área':'Sin consulta'])
+ audit.length=Math.min(100,audit.length)
+ if(allowed)return {reply,allowed}
+ if(key==='write')return {reply:'Solo tengo acceso de consulta. No he cambiado ningún registro.'}
+ const other=operations.findIndex(keys=>keys.has(key))
+ const hint=other>=0?'Para eso, consulta a '+people[other][0]+'. ':key==='mixed'?'Consulta un tema cada vez. ':''
+ return {reply:hint+'Soy '+people[i][0]+' y solo consulto '+people[i][1]+'. Prueba con «'+suggestions[i][0]+'».'}
+}
+const answer=(i,text)=>consult(i,text).reply
 function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><button class="wide" onclick="browse(areas[speaker])">Ver '+names[areas[i]].toLowerCase()+'</button>')
+ teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form>')
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
  paintChat()
 }
@@ -113,9 +161,10 @@ function ask(text){
  const q=text.trim()
  if(!q||!info)return
  const history=conversations[speaker]
- history.push([q,answer(speaker,q),stamp])
+ const result=consult(speaker,q)
+ history.push([q,result.reply,stamp])
  if(history.length>20)history.shift()
- $('question').value='';paintChat();requestTeam(speaker,history[history.length-1])
+ $('question').value='';paintChat();if(result.allowed)requestTeam(speaker,history[history.length-1])
  const replies=$('thread').querySelectorAll('.reply')
  if(replies.length)$('thread').scrollTop+=replies[replies.length-1].getBoundingClientRect().top-$('thread').getBoundingClientRect().top-10
 }
