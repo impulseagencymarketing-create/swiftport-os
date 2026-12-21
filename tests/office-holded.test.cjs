@@ -36,3 +36,8 @@ test('No se asignan por nombre ni se calcula un margen con lecturas parciales o 
  assert.equal(result([doc('purchaseDraft','C',32,{refs:[ref]})]).profit,null)
  assert.equal(result([],{...ctx,invoices:[]}).profit,null)
 })
+
+test('Una proforma convertida no se cuenta como pendiente ni acredita el importe final',()=>{
+ const r=result([doc('proforma','P',150,{status:'billed'})])
+ assert.equal(r.phase,'Facturado');assert.equal(r.profit,null);assert.equal(r.sales,null)
+})

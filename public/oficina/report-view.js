@@ -20,10 +20,12 @@ function displayReport(){
  const linked=d=>d.refs.length===1&&match.get(d.refs[0])
  const unknown=data.docs.filter(d=>!d.void&&!linked(d))
  el('state').textContent='Consulta de las '+data.at+' · '+data.docs.length+' documentos de Holded · '+data.cases.length+' expedientes de Swiftport · '+unknown.length+' sin asignación única'
+ el('state').textContent+=' · '+data.docs.filter(d=>d.kind==='proforma'&&['converted','billed','invoiced'].includes(d.status)).length+' proformas marcadas como facturadas'
  if(data.legacy)el('state').textContent+=' · API clásica. Borradores según disponibilidad de Holded. Tickets independientes no incluidos. Costes de Swiftport y facturas de compra.'
  el('warning').textContent=data.errors.length?'Consulta incompleta. Márgenes suspendidos. '+data.errors.join(' · '):''
  let columns=[],rows=[]
  el('totals').textContent=''
+ if(k==='receipt'&&data.legacy)el('warning').textContent='La conexión clásica no ofrece tickets por separado. Consulta las compras y los gastos de expedientes.'
  if(keys.includes(k)||k==='unlinked'){
   columns=['Documento','Fecha','Tercero','Tipo','Base','Expediente','Estado']
   rows=(k==='unlinked'?unknown:data.docs.filter(d=>d.kind===k)).filter(d=>includes([d.number,d.party,...d.refs,linked(d)?.buque])).map(d=>[html(d.number||'Sin número'),html(d.day),html(d.party),holdedTypes[d.kind],lines(num(d.amount),d.currency),lines(d.refs.join(' + ')||'Sin vincular',linked(d)?.buque),html(d.void?'Excluido':d.status||'—')])
@@ -35,8 +37,9 @@ function displayReport(){
   const valid=list.filter(c=>c.profit!=null),sum=key=>valid.reduce((s,c)=>s+c[key],0)
   if(k!=='all'&&valid.length)el('totals').innerHTML=[[k==='pending'?'Ventas previstas':'Ventas facturadas',eur(sum('sales'))],['Costes',eur(sum('cost'))],[k==='pending'?'Resultado previsto':'Resultado',eur(sum('profit'))],['Margen ponderado',num(sum('profit')*100/sum('sales'))+' %']].map(([l,v])=>'<article><small>'+l+'</small><b>'+v+'</b></article>').join('')
   columns=['Buque','Expediente','Cliente y origen','Venta','Coste','Resultado','Margen','Revisión']
+  list.sort((a,b)=>Number(a.profit==null)-Number(b.profit==null)||b.day.localeCompare(a.day))
   rows=list.map(c=>[html(c.buque||'Sin buque'),lines(c.id,c.day),lines(c.cliente,c.source,c.phase),eur(c.sales),eur(c.cost),gain(c.profit),c.rate==null?'—':num(c.rate)+' %',html(c.reason||(c.phase==='Terminado pendiente'?'Provisional':c.phase))])
-  el('count').textContent=list.length+' expedientes · '+valid.length+' con margen calculable'
+  el('count').textContent=list.length+' expedientes · '+valid.length+' con margen calculable · '+list.filter(c=>c.reason.includes('Sin costes verificados')).length+' sin costes verificados · '+list.filter(c=>c.reason.includes('Sin venta valorada')).length+' sin venta valorada'
  }
  if(keys.includes(k)||['unlinked','costs'].includes(k))el('count').textContent=rows.length+' registros'
  el('head').innerHTML='<tr>'+columns.map(t=>'<th>'+t+'</th>').join('')+'</tr>'

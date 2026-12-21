@@ -50,11 +50,12 @@ function matchReports(context,documents,errors=[]){
   const of=(...k)=>c.docs.filter(d=>k.includes(d.kind))
   const finals=of('issued'),proformas=of('proforma'),drafts=of('draft')
   const invoiced=c.local.filter(a=>a.issued)
-  const confirmed=finals.length||invoiced.length
+  const converted=proformas.some(d=>['converted','billed','invoiced'].includes(d.status))
+  const confirmed=finals.length||invoiced.length||converted
   const sales=finals.length?finals:invoiced.length?invoiced:proformas.length?proformas:drafts.length?drafts:c.local
   const source=finals.length?'Emitida Holded':invoiced.length?'Facturada Swiftport':proformas.length?'Proforma Holded':drafts.length?'Borrador Holded':c.local.length?'Previsión Swiftport':'Sin precio'
   if(!confirmed&&sales.length>1)c.issues.add('Varias previsiones para el mismo expediente')
-  if(!confirmed&&sales.some(d=>['converted','billed','invoiced'].includes(d.status)))c.issues.add('Falta verificar la factura definitiva')
+  if(converted&&!finals.length&&!invoiced.length)c.issues.add('Conversión confirmada, falta vincular la factura definitiva')
   if(finals.length&&invoiced.some(a=>!finals.some(d=>d.id===a.finalId||a.proforma&&d.source===a.proforma||a.number&&a.number===d.number))&&invoiced.length>1)c.issues.add('Revisar ventas no conciliadas')
   const amount=d=>{
    if(hKey(d.currency)!=='EUR'||hNumber(d.amount)==null){c.issues.add('Divisa o base sin verificar');return 0}
@@ -90,7 +91,7 @@ function matchReports(context,documents,errors=[]){
   if(errors.length)c.issues.add('Lectura parcial de Holded')
   const profit=c.issues.size||!c.done&&!confirmed?null:hRound(revenue-cost)
   return {id:c.id,buque:c.buque,cliente:c.cliente,done:c.done,phase:confirmed?'Facturado':c.done?'Terminado pendiente':'En curso',source,
-   sales:sales.length&&sales.every(d=>hKey(d.currency)==='EUR'&&hNumber(d.amount)!=null)?revenue:null,cost:costs.length&&!costs.includes(null)&&!c.issues.has('Divisa o base sin verificar')&&!c.issues.has('Gasto local sin verificar')?cost:null,profit:c.done||confirmed?profit:null,rate:profit==null||!c.done&&!confirmed?null:hRound(100*profit/revenue),
+   sales:!(converted&&!finals.length&&!invoiced.length)&&sales.length&&sales.every(d=>hKey(d.currency)==='EUR'&&hNumber(d.amount)!=null)?revenue:null,cost:costs.length&&!costs.includes(null)&&!c.issues.has('Divisa o base sin verificar')&&!c.issues.has('Gasto local sin verificar')?cost:null,profit:c.done||confirmed?profit:null,rate:profit==null||!c.done&&!confirmed?null:hRound(100*profit/revenue),
    day:sales.map(d=>d.day).filter(Boolean).sort().at(-1)||'',reason:[...c.issues].join(' · '),costs:c.costs}
  })
  return {cases,docs,errors,at:new Date().toLocaleTimeString('es-ES')}

@@ -114,10 +114,10 @@ function report_legacy_document(array $doc,string $kind): array {
     $doc['cancelled']=!empty($doc['cancelled'])||!empty($doc['isCancelled'])||!empty($doc['isDeleted']);
     return report_document($doc,$kind);
 }
-function report_legacy(string $kind,string $key): array {
+function report_legacy(string $kind,string $key,bool $billedOnly=false): array {
     $paths=['issued'=>'invoice','received'=>'purchase','proforma'=>'proform','credit'=>'creditnote','refund'=>'purchaserefund'];
     if(!isset($paths[$kind]))throw new RuntimeException('unsupported');
-    $ch=curl_init('https://api.holded.com/api/invoicing/v1/documents/'.$paths[$kind].'?sort=created-desc');
+    $ch=curl_init('https://api.holded.com/api/invoicing/v1/documents/'.$paths[$kind].'?sort=created-desc'.($billedOnly?'&billed=1':''));
     curl_setopt_array($ch,[CURLOPT_HTTPGET=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>28,
         CURLOPT_HTTPHEADER=>['Accept: application/json','key: '.$key]]);
     $raw=curl_exec($ch);
@@ -126,8 +126,12 @@ function report_legacy(string $kind,string $key): array {
     if(!$raw||$status!==200)throw new RuntimeException('Holded',$status);
     $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
     if(!is_array($data)||!array_is_list($data))throw new RuntimeException('format');
-    $items=[];
+    $items=[];$billed=[];
+    if($kind==='proforma'&&!$billedOnly){
+        foreach(report_legacy($kind,$key,true)['items'] as $row)$billed[$row['id']]=true;
+    }
     foreach($data as $doc){
+        if(isset($billed[$doc['id']??'']))$doc['billed']=true;
         $r=report_legacy_document($doc,$kind);
         if($r['id']==='')throw new RuntimeException('format');
         $items[]=$r;

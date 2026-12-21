@@ -72,6 +72,7 @@ function officeFacts(i,plan,ledger){
  const metric=a=>a.resultado??a.importe??a.bultos??0
  if(['mayor','menor'].includes(plan.orden))rows.sort((a,b)=>(plan.orden==='mayor'?-1:1)*(metric(a)-metric(b)))
  else if(!terms.length)rows.sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''))
+ if(['cierre','terminados'].includes(tool)&&plan.orden==='normal'&&!terms.length)rows.sort((a,b)=>Number(a.resultado==null)-Number(b.resultado==null))
  const selected=rows.slice(0,40)
  while(JSON.stringify(selected).length>11500)selected.pop()
  return {tool,rows:selected,available,undated,omitted:rows.length-selected.length}
@@ -150,4 +151,3 @@ async function askAI(i,q){
   if(current==='chat'&&speaker===i&&history===conversations[i]){paintPreferences(i);paintChat();syncAI(i);$('question').focus?.()}
  }
 }
-
