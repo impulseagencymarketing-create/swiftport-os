@@ -100,13 +100,13 @@ function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- '<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><button class="wide" onclick="browse(areas[speaker])">Ver '+names[areas[i]].toLowerCase()+'</button>')
+ teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><button class="wide" onclick="browse(areas[speaker])">Ver '+names[areas[i]].toLowerCase()+'</button>')
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
  paintChat()
 }
 function paintChat(){
  const thread=$('thread')
- thread.innerHTML=conversations[speaker].map(([q,a,time])=>'<div class="card mine">'+esc(q)+'</div><div class="card reply">'+esc(a)+'<small>'+esc(time)+'</small></div>').join('')||'<p class="card">Hola, soy '+people[speaker][0]+'. ¿Qué quieres consultar?</p>'
+ thread.innerHTML=conversations[speaker].map(([q,a,time,note,detail])=>'<div class="card mine">'+esc(q)+'</div><div class="card reply">'+(note?'<small class="aiLabel">'+esc(note)+'</small>':'')+(detail?'<p>'+esc(detail)+'</p><strong class="sourceTitle">Datos de Swiftport</strong>':'')+esc(a)+'<small>'+esc(time)+'</small></div>').join('')||'<p class="card">Hola, soy '+people[speaker][0]+'. ¿Qué quieres consultar?</p>'
  thread.scrollTop=thread.scrollHeight
 }
 function ask(text){
@@ -115,7 +115,7 @@ function ask(text){
  const history=conversations[speaker]
  history.push([q,answer(speaker,q),stamp])
  if(history.length>20)history.shift()
- $('question').value='';paintChat()
+ $('question').value='';paintChat();requestTeam(speaker,history[history.length-1])
  const replies=$('thread').querySelectorAll('.reply')
  if(replies.length)$('thread').scrollTop+=replies[replies.length-1].getBoundingClientRect().top-$('thread').getBoundingClientRect().top-10
 }

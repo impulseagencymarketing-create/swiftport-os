@@ -4,10 +4,10 @@ function office(){
  const noop=()=>{},ctx=new Proxy({},{get:()=>noop}),elements={}
  const elem=()=>({style:{},value:'',getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0}),querySelectorAll:()=>[],append:noop,showModal:noop,close:noop,clientWidth:1250,clientHeight:612})
  const document={getElementById:id=>elements[id]??=elem(),createElement:elem,addEventListener:noop}
- const sandbox={document,window:{addEventListener:noop},AbortSignal,performance,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
+ const sandbox={document,window:{addEventListener:noop},AbortSignal,performance,setTimeout,clearTimeout,AbortController,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
  vm.createContext(sandbox)
  const run=s=>vm.runInContext(s,sandbox)
- for(const name of ['metrics','office','yard','controls','cargo','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
+ for(const name of ['metrics','office','yard','controls','cargo','team','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
  return run
 }
 test('Moises responde con existencias activas y buque por expediente',()=>{
@@ -43,4 +43,19 @@ test('Identificación con zoom y todas las entradas en caso de desbordamiento',(
  assert.equal(run('cargoHits.every(h=>cargoAt({clientX:(h.x+242)*scale,clientY:h.y*scale})===h)'),true)
  run('mapCargo([],[])')
  assert.equal(run('cargoHits.length'),0)
+})
+test('OpenCode solo comparte una respuesta tras activarlo, con revisión y sin credenciales',async()=>{
+ const run=office()
+ run(`info={};let sent;let record=['¿Qué queda?','2 palés','12:00'];fetch=async (url,options)=>{sent=options;return {ok:true,json:async()=>({model:'opencode/deepseek-v4.1-flash-free',reviewed:true,answer:'2 palés'})}}`)
+ await run("requestTeam(1,record)")
+ assert.equal(run("sent"),undefined)
+ run("useTeam=true")
+ await run("requestTeam(1,record)")
+ assert.equal(run('record[4]'),'2 palés')
+ assert.equal(run("sent.credentials"),'omit')
+ assert.equal(run('JSON.parse(sent.body).agent'),'moises')
+ run("fetch=async()=>({ok:false,json:async()=>({error:'quota'})})")
+ await run('requestTeam(1,record)')
+ assert.match(run('record[3]'),/agotada/)
+ assert.equal(run('record[1]'),'2 palés')
 })
