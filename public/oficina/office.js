@@ -23,7 +23,7 @@ for(let x of (side==1?[148,208]:[98,158,218])){let y=21+x/2;wall(x,y,54,60,ink);
 r(x+25,y+14,3,57,ink);wall(x+2,y+23,50,2,ink);wall(x-2,y+58,58,4,white);wall(x-2,y+62,58,2,dark)}
 if(side==1){wall(24,38,96,49,ink);wall(26,41,92,43,white);for(let j=0;j<5;j++){let h=6+j*4;r(34+j*7,78+j*3.5-h,5,h,'#32b18b')}for(let j=0;j<3;j++){wall(75,73+j*8,30-j*4,2,'#637392');wall(69,70+j*8,4,4,['#fd8c70','#ffc85d','#6dacf9'][j])}}
 c.restore()}
-c.save();c.translate(231,66);c.transform(1,-.5,0,1,0,0);r(0,0,84,38,ink);r(2,2,80,34,'#19273f');c.font='bold 14px monospace';c.fillStyle='#ffffff';c.fillText('SWIFTPORT',4,17);c.font='bold 11px monospace';c.fillStyle='#78ffcc';c.fillText('LOGISTICS',12,30);c.restore()
+c.save();c.translate(231,66);c.transform(1,-.5,0,1,0,0);r(0,0,84,38,ink);r(2,2,80,34,'#0b1f3a');c.font='bold 14px monospace';c.fillStyle='#ffffff';c.fillText('SWIFTPORT',4,17);c.font='bold 11px monospace';c.fillStyle='#47e2d5';c.fillText('LOGISTICS',12,30);r(3,34,52,2,'#1674ea');r(55,34,26,2,'#17a6a0');c.restore()
 plant(323,119,.85);plant(65,247,1.25);plant(562,248,1.2)
 box(500,207,52,15,27,wood,'#bd794f','#915742');for(let j=0;j<3;j++){let x=454+j*16,y=183+j*8;wall(x,y-23,14,20,'#f3d9b2');wall(x+5,y-16,5,2,ink)}
 r(459,145,20,24,ink);r(461,147,16,8,dark);r(463,150,4,2,'#65efb5');r(465,159,8,7,white);plant(494,173,.52)

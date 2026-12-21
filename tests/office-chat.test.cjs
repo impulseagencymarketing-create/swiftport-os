@@ -4,10 +4,10 @@ function office(){
  const noop=()=>{},ctx=new Proxy({},{get:()=>noop}),elements={}
  const elem=()=>({style:{},value:'',getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0}),querySelectorAll:()=>[],append:noop,showModal:noop,close:noop,clientWidth:1250,clientHeight:612})
  const document={getElementById:id=>elements[id]??=elem(),createElement:elem,addEventListener:noop}
- const sandbox={document,window:{addEventListener:noop},AbortSignal,performance,setTimeout,clearTimeout,AbortController,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
+ const sandbox={URL,document,window:{addEventListener:noop},AbortSignal,performance,setTimeout,clearTimeout,AbortController,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
  vm.createContext(sandbox)
  const run=s=>vm.runInContext(s,sandbox)
- for(const name of ['metrics','office','yard','controls','cargo','team','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
+ for(const name of ['metrics','office','yard','controls','cargo','team','insights','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
  return run
 }
 test('Moises responde con existencias activas y buque por expediente',()=>{
@@ -92,4 +92,32 @@ test('Los listados excluyen campos privados y el resumen financiero solo present
  assert.doesNotMatch(run("panel.innerHTML"),/modifica la mercancía/)
  run("clearView('fin')")
  assert.equal(run('audit.length'),0)
+})
+test('Marta pondera por ventas, aplica Holded y separa incidencias y borradores',()=>{
+ const run=office()
+ run(`info={};groups={cases:[{id:'SW-1',gastos:[{importe:'1.200,50 €'}]},{id:'SW-2',gastos:[{importe:120}]},{id:'SW-3'}],invoices:[
+ {expediente:'SW-1',estado:'Facturado',importe:1,holdedBilledVerified:true,holdedPriceVerified:true,holdedInvoicedAmount:1500},
+ {expediente:'SW-1',estado:'Cobrado',importe:500},{expediente:'SW-2',estado:'Facturado',importe:100},
+ {expediente:'SW-3',estado:'Facturado',importe:400},{expediente:'SW-3',estado:'Borrador',importe:900}]}
+ const rows=operationRows(groups.cases,groups.invoices),f=figures(rows)`)
+ assert.equal(run('f.sales'),2500);assert.equal(run('f.base'),2100);assert.equal(run('f.cost'),1320.5)
+ assert.equal(run('f.profit'),779.5);assert.equal(run('f.loss'),1);assert.equal(run('f.valid'),2)
+ assert.equal(run('f.rate'),779.5/2100*100)
+ assert.match(run("answer(4,'rentabilidad del expediente SW-2')"),/-20,0 %/)
+ assert.doesNotMatch(run("answer(1,'dame KPI de rentabilidad')"),/SW-1/)
+ assert.equal(run('rows[2].rate'),null)
+})
+test('Agrupadas sin duplicar, costes parciales y expedientes compartidos',()=>{
+ const run=office()
+ run(`let cases=[{id:'A',gastos:[{importe:20}]},{id:'B',gastos:[{importe:10}]}],docs=[{estado:'Facturado',importe:100,expedientes:['A','B'],sourceInvoiceIds:['x','y']},{estado:'Facturado',importe:80,expediente:'A',groupedInto:'g'}]`)
+ assert.equal(run('operationRows(cases,docs)[0].rate'),70)
+ assert.equal(run('operationRows([cases[0],{id:"B"}],docs)[0].rate'),null)
+ assert.equal(run('figures(operationRows(cases,[...docs,{estado:"Cobrado",importe:50,expediente:"A"}])).valid'),0)
+})
+test('Fotos limitadas a adjuntos propios e imágenes integradas sin SVG',()=>{
+ const run=office()
+ run(`const location={origin:'https://test.invalid'}`)
+ assert.equal(run("photoSources({fotos:[{url:'/api/uploads.php?id='+'a'.repeat(32)}]}).length"),1)
+ const check=run("photoSources({fotos:['data:image/png;base64,QQ==','data:image/svg+xml;base64,QQ==','javascript:alert(1)','https://example.org/a.jpg','/api/auth/logout.php']})")
+ assert.deepEqual([...check],['data:image/png;base64,QQ=='])
 })

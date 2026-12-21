@@ -4,7 +4,7 @@ const suggestions=[
  ['¿Qué mercancía tenemos en el almacén?','¿Cuánto espacio queda?','¿Qué buques tenemos?'],
  ['¿Qué gastos tenemos?','¿Qué proveedores figuran en los gastos?'],
  ['¿Qué tenemos pendiente de facturar?','¿Qué expedientes están sin factura?'],
- ['¿Cuál es el resumen financiero?','¿Qué gastos totales hay?'],
+ ['¿Qué rentabilidad tenemos por operación?','¿Hay operaciones con pérdidas?','¿Qué gastos totales hay?'],
  ['¿Qué facturas figuran como cobradas?','¿Qué facturas figuran como facturadas?','¿Qué vencimientos hay?']
 ]
 let conversations=people.map(()=>[]),speaker=0
@@ -57,7 +57,7 @@ function operation(i,q){
  else if(/transporte|ruta|camion|conductor|viaje/.test(q))matches.push('routes')
  if(/cobrad|cobrar|vencim|vencid|cobros|pagos?|pagad|facturad[oa]s?\b/.test(q)&&!/sin factur|no factur|pendiente.*facturar/.test(q))matches.push('collections')
  else if(/factur|holded|borrador/.test(q))matches.push('billing')
- if(/finanz|financier|ingresos|margen|balance/.test(q))matches.push('finance')
+ if(/rentabil|kpi|perdidas|benefici|finanz|financier|ingresos|margen|balance/.test(q))matches.push('finance')
  if(/gasto|coste|proveedor/.test(q)&&!matches.includes('finance')&&!matches.includes('collections'))matches.push(i===4&&!/proveedor|detalle|desglose|expediente|cliente/.test(q)?'costs':'expenses')
  if(matches.length>1)return 'mixed'
  if(matches.length)return matches[0]
@@ -66,7 +66,7 @@ function operation(i,q){
  return ''
 }
 const booked=a=>a.holdedBilledVerified===true&&a.holdedPriceVerified===true&&a.holdedInvoicedAmount!=null?numeric(a.holdedInvoicedAmount):revenue(a)
-const expenseValue=a=>numeric(a.importe??a.amount)
+const expenseValue=a=>euros(a.importe??a.amount)||0
 function readDepartment(i,key,q){
  if(!Number.isInteger(i)||!operations[i]?.has(key))return null
  switch(key){
@@ -102,13 +102,9 @@ function readDepartment(i,key,q){
   if(/proveedor/.test(q))return 'Proveedores con gastos registrados'+bullet([...new Set(items.map(a=>a.proveedor).filter(Boolean))])
   return 'Gastos registrados: '+items.length+' por '+money(items.reduce((s,a)=>s+expenseValue(a),0))+'.'+bullet(items.map(a=>join(a.expediente,a.proveedor,a.concepto,a.fecha,money(expenseValue(a)))))
  }
- case 'costs':
- case 'finance':{
-  const costs='Gastos registrados: '+money(groups.expenses.reduce((s,a)=>s+expenseValue(a),0))+'.'
-  if(key==='costs')return costs
-  if(!Array.isArray(groups.invoices))return costs+' Facturación no disponible.'
-  const total=groups.invoices.filter(a=>!a.groupedInto&&['Facturado','Cobrado'].includes(a.estado)).reduce((n,a)=>n+booked(a),0)
-  return 'Total de documentos en estado Facturado o Cobrado: '+money(total)+'. '+costs+' Estas cifras no indican el saldo bancario.'
+ case 'finance':return financeReply(q)
+ case 'costs':{
+  return 'Gastos registrados: '+money(groups.expenses.reduce((s,a)=>s+expenseValue(a),0))+'.'
  }
  case 'collections':{
   if(!Array.isArray(groups.invoices))return 'No he podido consultar los cobros.'
@@ -148,7 +144,7 @@ function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form>')
+ (i===4?'<button class="primary wide" onclick="openFinance()">Ver KPI y rentabilidad por operación →</button>':'')+teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form>')
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
  paintChat()
 }

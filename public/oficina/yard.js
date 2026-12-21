@@ -45,7 +45,7 @@ function truck(i){
  slab(u,v-21,118,42,12,dark,ink,ink)
  for(let j of [14,29,77,107]){let [x,y]=pt(u+j,v-22);for(let [d,col] of [[10,ink],[6,'#a4b7c8'],[3,dark]])for(let q=-d;q<=d;q++){let a=Math.round(Math.sqrt(d*d-q*q));r(x+q,y-5-a,1,2*a+1,col)}}
  c.translate(0,-13);slab(u,v-22,83,44,43,'#f6fcff','#d7e3ef','#95b3cb')
- let [x,y]=pt(u,v-22);c.save();c.translate(x,y-43);c.transform(1,.5,0,1,0,0);r(1,32,81,7,shade);r(1,31,81,3,k);c.fillStyle='#203452';c.font='bold 13px monospace';c.fillText('SWIFTPORT',6,18);c.font='bold 9px monospace';c.fillText('LOGISTICS',17,28);c.restore()
+ let [x,y]=pt(u,v-22);c.save();c.translate(x,y-43);c.transform(1,.5,0,1,0,0);r(1,32,81,7,shade);r(1,31,56,3,'#1674ea');r(57,31,25,3,'#17a6a0');c.fillStyle='#203452';c.font='bold 13px monospace';c.fillText('SWIFTPORT',6,18);c.font='bold 9px monospace';c.fillText('LOGISTICS',17,28);c.restore()
  slab(u+86,v-22,32,44,34,k,shade,k)
  ;[x,y]=pt(u+118,v-22);c.save();c.translate(x,y);c.transform(1,-.5,0,1,0,0);r(3,-31,38,15,ink);r(5,-30,34,10,'#618ca8');r(7,-29,11,3,'#b5ebf5');r(9,-12,26,10,ink);for(let j of [4,7,10])r(11,-j,22,1,'#849bb0');for(let j of [2,36])r(j,-8,6,5,'#fff6b8');c.restore()
  wall(x-25,y-43,21,14,ink);wall(x-23,y-40,17,9,'#749db9');r(x-21,y-20,5,2,ink)
@@ -73,7 +73,7 @@ function adminWing(){
  c.save();c.translate(-214,367);c.transform(1,-.5,0,1,0,0)
  r(0,-68,246,69,ink);r(3,-65,240,62,'#6f8ba6');r(1,-69,245,4,'#dae9fa')
  for(let j=6;j<241;j+=12)r(j,-62,2,57,'#829fb8')
- r(53,-53,140,31,ink);r(56,-50,134,25,'#253950');c.font='bold 14px monospace';c.fillStyle='#82ffcf';c.fillText('ADMINISTRACIÓN',64,-32);c.restore()
+ r(53,-53,140,31,ink);r(56,-50,134,25,'#0b1f3a');c.font='bold 14px monospace';c.fillStyle='#72e9e1';c.fillText('ADMINISTRACIÓN',64,-32);c.restore()
  plant(-182,373,1.15);plant(245,395,.95);plant(76,491,.9)
  for(let a=0;a<3;a++){let x=-55+a*21,y=448+a*10;box(x,y,20,13,22,white,'#717e99','#4b5a73');wall(x-17,y-24,14,14,'#adc6ce');wall(x-14,y-19,7,2,ink)}
  c.restore()

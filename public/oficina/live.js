@@ -27,12 +27,12 @@ function browse(k){
 function listRows(){
  if(!groups[current]){$('found').textContent='Datos no disponibles para esta consulta.';$('list').innerHTML='';return}
  const clean=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
- let q=clean($('query').value.trim()),items=groups[current].map(a=>row(current,a)).filter(a=>clean(a.join(' ')).includes(q))
+ let q=clean($('query').value.trim()),items=groups[current].map((a,index)=>({fields:row(current,a),index})).filter(({fields:a})=>clean(a.join(' ')).includes(q))
  $('found').textContent=items.length+' registros · '+stamp
- $('list').innerHTML=items.slice(0,limit).map(([title,meta,...rest])=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
+ $('list').innerHTML=items.slice(0,limit).map(({fields:[title,meta,...rest],index})=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+(['stock','history'].includes(current)?photoButton(groups[current][index],current,index):'')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
 }
 function clearView(message){
- for(const controller of runningTeam)controller.abort();useTeam=false;audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
+ for(const controller of runningTeam)controller.abort();useTeam=false;clearPhotos();financeRows=[];audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
  if(panel.open)panel.close();panel.innerHTML='';$('dashboard').hidden=true;$('gate').hidden=false
  $('gate').innerHTML=esc(message)+'<a href="/">Abrir Swiftport OS e iniciar sesión</a><button onclick="refresh()">Volver a comprobar</button>'
 }
@@ -62,7 +62,8 @@ async function refresh(){
   c=bg.getContext('2d');c.clearRect(-242,0,1282,620);room();c=ctx;depot()
   $('gate').hidden=true;$('dashboard').hidden=false;layout();render()
   if(!animation)animation=setInterval(render,60)
-  if(panel.open&&current==='cargo')panel.close()
+  if(panel.open&&current==='cargo'){if($('viewer').open)$('viewer').onclose=()=>{if(current==='cargo')panel.close()};else panel.close()}
+  if(panel.open&&current==='performance'){refreshFinance();return}
   if(panel.open&&current!=='chat'&&current!=='team'){if(current==='all')directory();else{let q=$('query').value,scroll=$('list').scrollTop,focus=document.activeElement===$('query'),saved=limit;browse(current);limit=saved;$('query').value=q;listRows();$('list').scrollTop=scroll;if(focus)$('query').focus()}}
  }catch(e){if(token===generation)clearView(e.message==='401'?'Inicia sesión en Swiftport OS para consultar la oficina.':e.message==='403'?'Esta vista de dirección requiere una cuenta de administrador.':'No se han podido consultar los datos. No se muestran cifras de ejemplo.')}
  finally{if(token===generation){loading=false;$('refresh').disabled=false}}
