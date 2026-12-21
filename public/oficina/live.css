@@ -6,3 +6,4 @@
 @media(min-width:851px) and (max-width:1080px){nav button{padding:10px 7px}}@media(max-width:520px){nav{width:96%;justify-content:space-evenly;gap:0;padding:4px 1px}nav button{font-size:11px;padding:10px 3px}.note{font-size:10px}.prompts button{font-size:13px}}@media(max-width:390px){nav button{font-size:10px;padding:10px 1px}}
 
 .teamSwitch{display:flex;align-items:center;gap:8px;color:#7cf2c3;font-weight:600;cursor:pointer;margin-bottom:5px}.teamSwitch input{width:18px;height:18px;accent-color:#58d4ae;margin:0}.aiLabel{color:#86e1c4;margin:0 0 8px}.sourceTitle{font-size:14px;display:block;margin:14px 0 4px;letter-spacing:0}#thread{max-height:34dvh}
+#moreCloud{margin:8px 0;background:#151d32;padding:8px 12px;border-radius:8px}#moreCloud summary{color:#86e1c4;font-size:14px;cursor:pointer}#moreCloud label{margin-top:10px}
