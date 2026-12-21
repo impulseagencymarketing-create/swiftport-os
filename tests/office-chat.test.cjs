@@ -7,7 +7,7 @@ function office(){
  const sandbox={URL,document,window:{addEventListener:noop},AbortSignal,performance,setTimeout,clearTimeout,AbortController,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
  vm.createContext(sandbox)
  const run=s=>vm.runInContext(s,sandbox)
- for(const name of ['metrics','office','yard','controls','cargo','assistant','insights','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
+ for(const name of ['metrics','office','yard','controls','cargo','holded','assistant','insights','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
  run('aiEnabled.fill(false)')
  return run
 }

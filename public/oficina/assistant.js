@@ -1,9 +1,9 @@
 // Local Codex bridge. The model selects a read-only report, never a URL, query or script.
 let aiEnabled=Array(6).fill(true)
 const aiBusy=new Map()
-const reports=[['rutas','agenda'],['mercancia','capacidad'],['gastos'],['pendientes'],['rentabilidad'],['cobros']]
+const reports=[['rutas','agenda'],['mercancia','capacidad'],['gastos','compras'],['pendientes','ventasHolded'],['rentabilidad','cierre','terminados','ventasHolded','compras'],['cobros','documentosHolded']]
 const textField=value=>typeof value==='string'||typeof value==='number'?String(value).trim().slice(0,115):''
-function officeFacts(i,plan){
+function officeFacts(i,plan,ledger){
  const tool=plan.tool
  if(!Number.isInteger(i)||!reports[i]?.includes(tool)||!info)throw Error('scope')
  const terms=plan.terms.slice(0,8).map(normalize).filter(Boolean)
@@ -11,7 +11,21 @@ function officeFacts(i,plan){
  if([start,end].some(v=>v&&invoiceDay({fecha:v})!==v)||start&&end&&start>end)throw Error('period')
  let rows=[],available=true
  const day=v=>invoiceDay({fecha:v})
- if(tool==='rutas'||tool==='agenda'){
+ if(['cierre','terminados','ventasHolded','compras','documentosHolded'].includes(tool)){
+  if(!ledger)throw Error('holded')
+  if(tool==='cierre'||tool==='terminados'){
+   rows=ledger.cases.filter(c=>c.done&&(tool==='cierre'||c.phase==='Terminado pendiente')).map(c=>({fecha:c.day,expediente:c.id,cliente:c.cliente,buque:c.buque,ventas:c.sales,costes:c.cost,resultado:c.profit,margen:c.rate,motivo:c.reason,estado:c.phase,origen:c.source}))
+  }else{
+   const cases=new Map(ledger.cases.map(c=>[hKey(c.id),c]))
+   rows=ledger.docs.filter(d=>!d.void&&(tool==='documentosHolded'?['received','issued','credit','refund'].includes(d.kind):salesKinds.includes(d.kind)===(tool==='ventasHolded'))).map(d=>{
+    const c=d.refs.length===1?cases.get(d.refs[0]):null
+    const common={fecha:d.day,documento:d.number,importe:d.amount,divisa:d.currency,estado:holdedTypes[d.kind]}
+    if(i===5)return {...common,tercero:d.party}
+    if(i===2)return {...common,proveedor:d.party,expediente:d.refs.join(' + ')}
+    return {...common,expediente:d.refs.join(' + '),buque:c?.buque,tercero:d.party}
+   })
+  }
+ }else if(tool==='rutas'||tool==='agenda'){
   const agenda=tool==='agenda'
   available=Array.isArray(agenda?groups.calendarEvents:groups.transports)
   const source=agenda?(groups.calendarEvents||[]).filter(a=>/^transporte/i.test(a.tipoServicio)||a.transporte):groups.routes||[]
@@ -100,11 +114,16 @@ async function askAI(i,q){
   const plan=await post(payload)
   let result=plan
   if(plan.tool!=='conversar'){
-   const facts=officeFacts(i,plan)
+   const extra=reports[i].indexOf(plan.tool)>0&&i>=2
+   if(extra){record[1]='Estoy cotejando expedientes y documentos de Holded…';if(speaker===i&&current==='chat')paintChat()}
+   const ledger=extra?await loadReports():null
+   if(c.signal.aborted||history!==conversations[i])return
+   const facts=officeFacts(i,plan,ledger)
+   if(ledger?.errors.length)facts.partial=true
    record[1]='Estoy contrastando la respuesta con Swiftport…'
    if(speaker===i&&current==='chat')paintChat()
    result=await post({...payload,facts})
-   record[3]='Codex · Swiftport · '+plan.tool+(facts.omitted?' · muestra parcial':'')
+   record[3]='Codex · Swiftport · '+plan.tool+(facts.partial?' · Holded incompleto':facts.omitted?' · muestra parcial':'')
   }
   if(!result.answer?.trim())throw Error('empty')
   record[1]=result.answer.trim()
@@ -118,13 +137,13 @@ async function askAI(i,q){
    const op=reports[i].indexOf(plan.tool)
    if(op>=0){
     const topic=[['transportes','agenda'],['mercancia','capacidad'],['gastos'],['pendiente de facturar'],['rentabilidad por '+plan.grupo],['facturas cobradas']][i][op]
-    learn(i,topic)
+    if(topic)learn(i,topic)
    }
   }
   audit.unshift([new Date().toLocaleTimeString('es-ES'),people[i][0],'IA · '+plan.tool]);if(audit.length>100)audit.pop()
  }catch(e){
   if(history!==conversations[i])return
-  record[3]=c.signal.aborted?'Consulta cancelada':({busy:'Codex está atendiendo otra consulta',auth:'Inicia sesión con ChatGPT en Codex',limit:'Límite de uso alcanzado',quota:'Cuota de Codex agotada',input:'Consulta no enviada por seguridad',period:'Revisa las fechas'})[e.message]||'IA no disponible'
+  record[3]=c.signal.aborted?'Consulta cancelada':({busy:'Codex está atendiendo otra consulta',auth:'Inicia sesión con ChatGPT en Codex',limit:'Límite de uso alcanzado',quota:'Cuota de Codex agotada',input:'Consulta no enviada por seguridad',holded:'No se pudo consultar Holded',period:'Revisa las fechas'})[e.message]||'IA no disponible'
   record[1]='Comprueba el conector en este PC y vuelve a intentarlo. También puedes desactivar Codex y consultar el área en modo local.'
  }finally{
   if(aiBusy.get(i)===c)aiBusy.delete(i)

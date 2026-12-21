@@ -11,7 +11,7 @@ test('Oficina sin escrituras, acceso de dirección y cierre al perder sesión',a
  const noop=()=>{},ctx=new Proxy({},{get:()=>noop}),elements={},elem=()=>({style:{},value:'',getContext:()=>ctx,querySelectorAll:()=>[],append:noop,showModal:noop,close:noop,clientWidth:1024,clientHeight:720}),document={getElementById:id=>elements[id]??=elem(),createElement:elem,addEventListener:noop}
  let role='admin',requests=[],sandbox={document,window:{addEventListener:noop},AbortSignal,performance,setInterval:noop,clearInterval:noop,fetch:async (url,options)=>{requests.push([url,options.method]);return {ok:true,json:async()=>url.includes('auth')?{authenticated:true,user:{roles:[role]}}:url.includes('finance')?{invoices:[],clients:[]}:{data:{cases:[],warehouseEntries:[{ref:'<img>',bultos:3,spaceType:'pallet',spacePositions:4}],transports:[]}}}}}
  vm.createContext(sandbox)
- for(let name of ['metrics','office','yard','controls','cargo','assistant','insights','chat','live'])vm.runInContext(script(name),sandbox)
+ for(let name of ['metrics','office','yard','controls','cargo','holded','assistant','insights','chat','live'])vm.runInContext(script(name),sandbox)
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(elements.dashboard.hidden,false);assert.match(elements.capacity.innerHTML,/3 bultos/)
  vm.runInContext("directory();browse('stock');render()",sandbox)
