@@ -1,4 +1,4 @@
-// Queries run against the current authenticated snapshot. No messages leave the page.
+// Local mode never sends questions. AI mode uses the local Codex connector.
 const suggestions=[
  ['¿Qué transportes tenemos activos?','¿Qué hay en el calendario hoy?'],
  ['¿Qué mercancía tenemos en el almacén?','¿Cuánto espacio queda?','¿Qué buques tenemos?'],
@@ -153,10 +153,10 @@ function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- (i===4?'<button class="primary wide" onclick="openFinance()">Ver rentabilidad y comparar meses →</button>':'')+'<details class="method advice"><summary>Ayuda externa opcional</summary>'+teamControl()+'</details><div id="thread" role="log" aria-live="polite"></div><div class="prompts" id="suggested"></div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><details class="method" id="preferences"></details>')
+ (i===4?'<button class="primary wide" onclick="openFinance()">Ver rentabilidad y comparar meses →</button>':'')+aiControl(i)+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts" id="suggested"></div><form id="askForm"><input required maxlength="1000" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><details class="method" id="preferences"></details>')
  paintPreferences(i)
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
- paintChat()
+ paintChat();syncAI(i)
 }
 function paintChat(){
  const thread=$('thread')
@@ -166,13 +166,15 @@ function paintChat(){
 function ask(text){
  const q=text.trim()
  if(!q||!info)return
+ if(aiBusy.has(speaker))return
+ if(aiEnabled[speaker]&&!/^(?:olvida|borra|restablece) (?:mis |las )?preferencias$/.test(normalize(q)))return askAI(speaker,q)
  const history=conversations[speaker]
  const result=conversation(speaker,q)
  if(result.allowed)learn(speaker,result.topic||q)
  paintPreferences(speaker)
- history.push([q,result.reply,stamp])
+ history.push([q,result.reply,stamp,'Modo local'])
  if(history.length>20)history.shift()
- $('question').value='';paintChat();if(result.allowed)requestTeam(speaker,history[history.length-1])
+ $('question').value='';paintChat()
  const replies=$('thread').querySelectorAll('.reply')
  if(replies.length)$('thread').scrollTop+=replies[replies.length-1].getBoundingClientRect().top-$('thread').getBoundingClientRect().top-10
 }
@@ -188,6 +190,7 @@ function preferences(i){
  const result={paused:false,counts:suggestions[i].map(()=>0)}
  if(preferenceUser)try{
   const saved=JSON.parse(localStorage.getItem(preferenceKey(i)))
+  if(saved?.dates===true)result.dates=true
   if(['brief','full'].includes(saved?.style))result.style=saved.style
   if(i===4&&['client','vessel','ref'].includes(saved?.dimension))result.dimension=saved.dimension
   result.paused=saved?.paused===true
@@ -210,7 +213,7 @@ function learn(i,text){
  if(!operations[i]?.has(op))return
  const k=[op==='agenda'?1:0,op==='capacity'?1:/buque|barco/.test(q)?2:0,/proveedor/.test(q)?1:0,/sin factur|sin documento/.test(q)?1:0,op==='costs'?2:/compar|mensual|meses/.test(q)?5:/buque|barco/.test(q)?4:/cliente/.test(q)?3:/perdidas/.test(q)?1:0,/vencim/.test(q)?2:/cobrad/.test(q)?0:1][i]
  p.counts[k]=Math.min(9999,p.counts[k]+1)
- storeCounts(i);paintPreferences(i)
+ storeCounts(i);if(speaker===i&&current==='chat')paintPreferences(i)
 }
 function paintPreferences(i){
  const p=preferences(i)
@@ -219,13 +222,13 @@ function paintPreferences(i){
  if(i===4&&dialogue[i].choices?.length>1&&!dialogue[i].selected){
   $('suggested').innerHTML=dialogue[i].choices.slice(0,8).map((a,j)=>'<button onclick="ask(String('+(j+1)+'))">'+esc(join(a.name,a.ref))+'</button>').join('')+$('suggested').innerHTML
  }
- $('preferences').innerHTML='<summary>Preferencias · '+(p.paused?'Pausadas':'Activas')+'</summary><small>En este navegador se guardan los temas frecuentes y el formato elegido. Puedes decir «prefiero respuestas breves» o «prefiero respuestas detalladas». No se guardan mensajes ni cifras de la empresa en las preferencias.</small><div class="flex"><button onclick="toggleLearning()">'+(p.paused?'Reanudar':'Pausar')+'</button><button onclick="forgetTopics()">Borrar preferencias</button></div>'
+ $('preferences').innerHTML='<summary>Preferencias · '+(p.paused?'Pausadas':'Activas')+'</summary><small>En este navegador se guardan contadores de temas y opciones de formato, sin texto del chat. '+(p.dates?'Fechas activadas. ':'')+' Puedes decir «prefiero respuestas breves» o «prefiero respuestas detalladas». No se guardan mensajes ni cifras de la empresa en las preferencias.</small><div class="flex"><button onclick="toggleLearning()">'+(p.paused?'Reanudar':'Pausar')+'</button><button onclick="forgetTopics()">Borrar preferencias</button></div>'
 }
 function toggleLearning(){
  const p=preferences(speaker);p.paused=!p.paused;storeCounts(speaker);paintPreferences(speaker)
 }
 function forgetTopics(){
- const p=preferences(speaker);p.counts.fill(0);delete p.style;delete p.dimension;storeCounts(speaker);paintPreferences(speaker)
+ const p=preferences(speaker);p.counts.fill(0);delete p.style;delete p.dimension;delete p.dates;storeCounts(speaker);paintPreferences(speaker)
 }
 
 function voyagePrompt(){return dialogue[4].day?"¿Y el anterior?":"¿Cuánto hemos ganado en el último barco?"}
@@ -294,7 +297,7 @@ function correction(i,q,state){
  if(!reset&&!(style||dim&&explicit))return null
  const p=preferences(i)
  if(reset){
-  p.counts.fill(0);delete p.style;delete p.dimension;storeCounts(i)
+  p.counts.fill(0);delete p.style;delete p.dimension;delete p.dates;storeCounts(i)
   return {reply:'He borrado mis preferencias de presentación y los contadores de temas.'}
  }
  if(!explicit&&(!style||!state.last||!/^(?:mas corto|mas detalle|resumelo|desglosalo|solo el total|solo totales|con detalle|sin detalle|mas breve|mas resumido|con desglose)$/.test(q)))return null
@@ -333,6 +336,7 @@ function conversation(i,text){
  if(edit&&!edit.replay)return edit
  let query=edit?.replay||q
  if(i===4&&state.needVessel&&!edit&&!operation(i,q)&&!q.startsWith('no '))query='rentabilidad del buque '+q
+ if(i===4&&/^(?:y |dime |dame |cuales son |en que |que |las |sus |de que )*(?:fechas?|dias?)(?: fueron| son| tenian| tienen| de esos barcos)?$/.test(query))return {reply:contextDates(i),allowed:true,topic:'rentabilidad por buque'}
  const raw=operation(i,query)
  if(raw==='write')return consult(i,query)
  if(i===4&&state.day&&/^(?:y )?(?:comparalo|compara|comparame)(?: con)? (?:el )?anterior$/.test(query)){
@@ -368,4 +372,23 @@ function conversation(i,text){
   result.topic=query
  }
  return result
+}
+
+function contextDates(i){
+ if(!Array.isArray(groups.invoices))return 'Facturación no disponible.'
+ const last=conversations[i].at(-1)?.[1]||''
+ const parts=operationRows(groups.cases,groups.invoices).flatMap(a=>a.parts)
+ const lines=last.split('\n').filter(l=>l.includes('·'))
+ const entries=new Map()
+ for(const line of lines){
+  const first=normalize(line.split('·')[0])
+  for(const a of parts){
+   if(![a.ref,a.vessel,a.client].some(v=>normalize(v)===first))continue
+   const label=join(a.vessel,a.ref)
+   if(!entries.has(label))entries.set(label,new Set())
+   entries.get(label).add(a.day?a.day.split('-').reverse().join('/'):'Sin fecha registrada')
+  }
+ }
+ if(!entries.size)return '¿De qué buque, cliente o expediente quieres la fecha?'
+ return 'Fechas de los documentos de la consulta anterior:'+bullet([...entries].map(([label,days])=>join(label,[...days].sort().join(', '))))+'\nPueden corresponder a proformas de Holded. No indican la llegada a puerto.'
 }

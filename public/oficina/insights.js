@@ -1,4 +1,4 @@
-// Read-only management view. No accounting detail is forwarded to the optional connector.
+// Management figures are calculated in Swiftport before any optional AI analysis.
 function euros(value){
  let s=String(value??'').replace(/[€\s]/g,'')
  if(s.includes(','))s=s.replace(/\./g,'').replace(',','.')

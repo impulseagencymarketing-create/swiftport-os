@@ -7,7 +7,8 @@ function office(){
  const sandbox={URL,document,window:{addEventListener:noop},AbortSignal,performance,setTimeout,clearTimeout,AbortController,setInterval:noop,clearInterval:noop,fetch:()=>new Promise(()=>{})}
  vm.createContext(sandbox)
  const run=s=>vm.runInContext(s,sandbox)
- for(const name of ['metrics','office','yard','controls','cargo','team','insights','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
+ for(const name of ['metrics','office','yard','controls','cargo','assistant','insights','chat','live'])run(fs.readFileSync(__dirname+'/../public/oficina/'+name+'.js','utf8'))
+ run('aiEnabled.fill(false)')
  return run
 }
 test('Moises responde con existencias activas y buque por expediente',()=>{
@@ -44,29 +45,6 @@ test('Identificación con zoom y todas las entradas en caso de desbordamiento',(
  run('mapCargo([],[])')
  assert.equal(run('cargoHits.length'),0)
 })
-test('La orientación externa solo recibe el área, nunca la consulta ni los datos',async()=>{
- const run=office()
- run(`info={};let sent;let record=['Cliente confidencial','12345 euros','12:00'];let model='opencode/hy4-flash-free';fetch=async (url,options)=>{sent={url,options};return {ok:true,json:async()=>({model,reviewModel:'opencode/deepseek-v4.1-flash-free',reviewed:true,answer:'Revisa los registros.'})}}`)
- await run("requestTeam(1,record)")
- assert.equal(run("sent"),undefined)
- run("useTeam=true")
- for(let i=0;i<6;i++){
-  await run('requestTeam('+i+',record)')
-  assert.equal(run('sent.options.body'),JSON.stringify({area:i}))
-  assert.equal(run('sent.options.credentials'),'omit')
-  assert.equal(run('sent.options.referrerPolicy'),'no-referrer')
-  assert.equal(run('sent.url'),'http://127.0.0.1:39147/orientacion-v2')
-  assert.doesNotMatch(run('JSON.stringify(sent)'),/confidencial|12345/)
-  assert.match(run('record[3]'),/Hy4.*DeepSeek/)
- }
- run("model='opencode/subq-savant-1.4-free'")
- await run('requestTeam(1,record)')
- assert.equal(run('record[4]'),'')
- run("fetch=async()=>({ok:false,json:async()=>({error:'quota'})})")
- await run('requestTeam(1,record)')
- assert.match(run('record[3]'),/agotada/)
- assert.equal(run('record[1]'),'12345 euros')
-})
 test('Cada operación solo admite el perfil asignado, antes de leer los datos',()=>{
  const run=office()
  run("info={};groups=new Proxy({},{get(){throw Error('lectura indebida')}})")
@@ -87,8 +65,8 @@ test('Los listados excluyen campos privados y el resumen financiero solo present
  for(const i of [0,1,4,5])assert.doesNotMatch(run('answer('+i+',suggestions['+i+']['+(i===0||i===5?1:0)+'])'),/PRIVADO/)
  assert.match(run("answer(4,'resumen financiero')"),/80/)
  assert.match(run("answer(5,'facturas facturadas')"),/F1/)
- run("chat(1);useTeam=true;fetch=()=>{throw Error('salida indebida')};ask('modifica la mercancía');ask('facturas');directory()")
- assert.equal(run("runningTeam.size"),0)
+ run("chat(1);aiEnabled[1]=false;fetch=()=>{throw Error('salida indebida')};ask('modifica la mercancía');ask('facturas');directory()")
+ assert.equal(run("aiBusy.size"),0)
  assert.doesNotMatch(run("panel.innerHTML"),/modifica la mercancía/)
  run("clearView('fin')")
  assert.equal(run('audit.length'),0)
@@ -212,4 +190,40 @@ test('Mantiene el periodo al corregir una agrupación y el área al precisar fil
  assert.doesNotMatch(run("conversations[4][1][1]"),/Vega/)
  run("groups.expenses=[{proveedor:'Uno',importe:3},{proveedor:'Dos',importe:18}];chat(2);ask('Gastos');ask('y del proveedor Uno')")
  assert.doesNotMatch(run('conversations[2][1][1]'),/Dos/)
+})
+test('Codex recibe un solo chat y una proyección financiera sin adjuntos ni credenciales',async()=>{
+ const run=talkingOffice()
+ run(`let outbound=[]
+ conversations[0].push(['Mensaje ajeno','SECRETO'])
+ groups.cases[0].observaciones='PRIVADO'
+ groups.invoices[0].fotos=['FOTO']
+ ask('rentabilidad por buque')
+ setAI(4,true)
+ fetch=async(url,opts)=>{
+  if(JSON.parse(opts.body).check)return {ok:true,json:async()=>({result:{service:'swiftport-codex-1'}})}
+  outbound.push({url,opts})
+  return {ok:true,json:async()=>({result:outbound.length===1?{tool:'rentabilidad',terms:['Atlas'],start:'',end:'',grupo:'detalle',orden:'normal',estilo:'igual',vista:'igual'}:{answer:'Atlas · 15/11/2026'}})}
+ }`)
+ await run("ask('y las fechas?')")
+ assert.match(run('conversations[4].at(-1)[1]'),/15\/11\/2026/)
+ assert.equal(run("outbound.length"),2)
+ assert.equal(run('outbound[0].opts.credentials'),'omit')
+ assert.equal(run('outbound[0].url'),'http://127.0.0.1:39148/swiftport-v1')
+ assert.doesNotMatch(run('JSON.stringify(outbound)'),/SECRETO|PRIVADO|FOTO|csrf|Bearer/)
+ assert.equal(run("JSON.parse(outbound[1].opts.body).facts.rows.length"),1)
+ assert.equal(run("JSON.parse(outbound[1].opts.body).facts.rows[0].resultado"),110)
+ assert.throws(()=>run("officeFacts(1,{tool:'rentabilidad'})"),/scope/)
+})
+test('Las fechas se vinculan a la respuesta previa también sin conexión',()=>{
+ const run=talkingOffice()
+ run("setAI(4,false);ask('rentabilidad por buque');ask('y las fechas?')")
+ const reply=run("conversations[4].at(-1)[1]")
+ assert.match(reply,/Atlas.*15\/11\/2026/);assert.match(reply,/Vega.*25\/10\/2026/)
+})
+test('La pérdida de sesión cancela cualquier consulta de IA pendiente',async()=>{
+ const run=talkingOffice()
+ run("setAI(4,true);let finish;fetch=()=>new Promise(r=>finish=r);let job=ask('Hola');clearView('fin');finish({ok:true,json:async()=>({result:{tool:'conversar',answer:'NO MOSTRAR'}})})")
+ await run('job')
+ assert.equal(run('conversations[4].length'),0)
+ assert.equal(run('aiBusy.size'),0)
 })
