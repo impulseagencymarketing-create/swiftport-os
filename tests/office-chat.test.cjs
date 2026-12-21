@@ -121,3 +121,43 @@ test('Fotos limitadas a adjuntos propios e imágenes integradas sin SVG',()=>{
  const check=run("photoSources({fotos:['data:image/png;base64,QQ==','data:image/svg+xml;base64,QQ==','javascript:alert(1)','https://example.org/a.jpg','/api/auth/logout.php']})")
  assert.deepEqual([...check],['data:image/png;base64,QQ=='])
 })
+test('Fechas inclusivas, reparto exacto y margen ponderado por cliente y buque',()=>{
+ const run=office()
+ run(`info={};groups={cases:[{id:'A',buque:'Atlas',gastos:[{importe:100}]},{id:'B',buque:'Vega',gastos:[{importe:90}]}],invoices:[
+ {expediente:'A',cliente:'Norte',estado:'Facturado',importe:100,holdedIssueDate:'2026-01-31'},
+ {expediente:'A',cliente:'NORTE',estado:'Cobrado',importe:200,fechaFactura:'01/02/2026'},
+ {expediente:'B',cliente:'Norte',estado:'Facturado',importe:75,vencimiento:'2026-02-01'}]}
+ const parts=operationRows(groups.cases,groups.invoices).flatMap(a=>a.parts)`)
+ assert.equal(run("periodRows(parts,'2026-01-31','2026-02-01').length"),2)
+ assert.equal(run("periodRows(parts,'2026-02-01','')[0].cost"),66.67)
+ assert.equal(run("breakdown(parts,'client')[0].cost"),190)
+ assert.equal(run("breakdown(parts,'vessel').length"),2)
+ assert.equal(run("invoiceDay({fecha:'2026-02-30'})"),'')
+ assert.match(run("answer(4,'Rentabilidad por cliente')"),/Norte.*49,3 %/)
+ assert.match(run("answer(4,'Compara enero y febrero de 2026')"),/enero 2026.*100,00[\s\S]*febrero 2026.*200,00/)
+ assert.match(run("answer(4,'Margen del buque Vega')"),/-20,0 %/)
+ assert.doesNotMatch(run("answer(1,'Rentabilidad por cliente')"),/Norte/)
+})
+test('Las preferencias se limitan a contadores por usuario y trabajador, se pausan y se borran',()=>{
+ const run=office()
+ run(`const saved=new Map(),localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)}
+ preferenceUser='12';groups={cases:[],invoices:[]};info={};chat(4);ask('Rentabilidad del cliente SECRETO 90210');ask('borra los gastos')`)
+ assert.equal(run('preferredDimension()'),'client')
+ assert.equal(run('saved.size'),1)
+ assert.equal(run('Array.from(saved.values())[0]'),'{"paused":false,"counts":[0,0,0,1,0,0]}')
+ run("toggleLearning();ask('rentabilidad por buque');ask('rentabilidad por buque')")
+ assert.equal(run('preferredDimension()'),'client')
+ run("localPreferences={};preferenceUser='13'")
+ assert.equal(run('preferredDimension()'),'ref')
+ run("localPreferences={};preferenceUser='12'")
+ assert.equal(run('preferredDimension()'),'client')
+ run('forgetTopics()')
+ assert.equal(run('preferredDimension()'),'ref')
+ assert.equal(run('preferences(1).counts.every(n=>n===0)'),true)
+})
+test('Una factura de varios buques nunca se duplica ni se imputa al primero',()=>{
+ const run=office()
+ run(`const records=operationRows([{id:'A',buque:'Atlas',gastos:[{importe:30}]},{id:'B',buque:'Vega',gastos:[{importe:20}]}],[{estado:'Facturado',importe:200,sourceInvoiceIds:['x','y'],expedientes:['A','B']}])`)
+ assert.equal(run("records[0].parts[0].vessel"),'Varios buques')
+ assert.equal(run("figures(records[0].parts).profit"),150)
+})

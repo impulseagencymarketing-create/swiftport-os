@@ -32,7 +32,7 @@ function listRows(){
  $('list').innerHTML=items.slice(0,limit).map(({fields:[title,meta,...rest],index})=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+(['stock','history'].includes(current)?photoButton(groups[current][index],current,index):'')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
 }
 function clearView(message){
- for(const controller of runningTeam)controller.abort();useTeam=false;clearPhotos();financeRows=[];audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
+ for(const controller of runningTeam)controller.abort();useTeam=false;clearPhotos();preferenceUser="";localPreferences={};financeRows=[];audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
  if(panel.open)panel.close();panel.innerHTML='';$('dashboard').hidden=true;$('gate').hidden=false
  $('gate').innerHTML=esc(message)+'<a href="/">Abrir Swiftport OS e iniciar sesión</a><button onclick="refresh()">Volver a comprobar</button>'
 }
@@ -49,6 +49,8 @@ async function refresh(){
   if(!me.authenticated||!(me.user.roles||[me.user.role]).includes('admin'))throw Error('403')
   const [op,finance]=await Promise.all([request('operational'),request('finance').catch(e=>{if(e.message==='401'||e.message==='403')throw e;return null})])
   if(token!==generation)return
+  const uid=String(me.user.id??'')
+  if(uid!==preferenceUser){clearView('Actualizando usuario…');preferenceUser=uid}
   let data=op.data
   info=inventory(data)
   groups={stock:info.stock,history:info.history,routes:info.routes}

@@ -4,7 +4,7 @@ const suggestions=[
  ['¿Qué mercancía tenemos en el almacén?','¿Cuánto espacio queda?','¿Qué buques tenemos?'],
  ['¿Qué gastos tenemos?','¿Qué proveedores figuran en los gastos?'],
  ['¿Qué tenemos pendiente de facturar?','¿Qué expedientes están sin factura?'],
- ['¿Qué rentabilidad tenemos por operación?','¿Hay operaciones con pérdidas?','¿Qué gastos totales hay?'],
+ ['¿Qué rentabilidad tenemos por operación?','¿Hay operaciones con pérdidas?','¿Qué gastos totales hay?','Rentabilidad por cliente','Rentabilidad por buque','Comparar meses'],
  ['¿Qué facturas figuran como cobradas?','¿Qué facturas figuran como facturadas?','¿Qué vencimientos hay?']
 ]
 let conversations=people.map(()=>[]),speaker=0
@@ -57,8 +57,9 @@ function operation(i,q){
  else if(/transporte|ruta|camion|conductor|viaje/.test(q))matches.push('routes')
  if(/cobrad|cobrar|vencim|vencid|cobros|pagos?|pagad|facturad[oa]s?\b/.test(q)&&!/sin factur|no factur|pendiente.*facturar/.test(q))matches.push('collections')
  else if(/factur|holded|borrador/.test(q))matches.push('billing')
- if(/rentabil|kpi|perdidas|benefici|finanz|financier|ingresos|margen|balance/.test(q))matches.push('finance')
+ if(/rentab|compar.*mes|compar.*con|mensual|kpi|perdidas|benefici|finanz|financier|ingresos|margen|balance/.test(q))matches.push('finance')
  if(/gasto|coste|proveedor/.test(q)&&!matches.includes('finance')&&!matches.includes('collections'))matches.push(i===4&&!/proveedor|detalle|desglose|expediente|cliente/.test(q)?'costs':'expenses')
+ if(i===4&&!matches.length&&/^compar/.test(q))return 'finance'
  if(matches.length>1)return 'mixed'
  if(matches.length)return matches[0]
  if(/buque|barco/.test(q)||i===1&&/que hay|que tenemos|que queda|donde esta/.test(q))return 'stock'
@@ -144,7 +145,8 @@ function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- (i===4?'<button class="primary wide" onclick="openFinance()">Ver KPI y rentabilidad por operación →</button>':'')+teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts">'+suggestions[i].map((s,k)=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+s+'</button>').join('')+'</div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form>')
+ (i===4?'<button class="primary wide" onclick="openFinance()">Ver rentabilidad y comparar meses →</button>':'')+teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts" id="suggested"></div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><details class="method" id="preferences"></details>')
+ paintPreferences(i)
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
  paintChat()
 }
@@ -158,6 +160,7 @@ function ask(text){
  if(!q||!info)return
  const history=conversations[speaker]
  const result=consult(speaker,q)
+ if(result.allowed)learn(speaker,q)
  history.push([q,result.reply,stamp])
  if(history.length>20)history.shift()
  $('question').value='';paintChat();if(result.allowed)requestTeam(speaker,history[history.length-1])
@@ -167,4 +170,44 @@ function ask(text){
 function teamChat(){
  current='team'
  show('<h2>Hablar con el equipo</h2>',people.slice(0,boss).map(([name,role],i)=>'<button class="person" onclick="chat('+i+')"><canvas data-id="'+i+'" width="38" height="40"></canvas><div class="grow">'+name+'<small>'+role+'</small></div></button>').join(''))
+}
+
+let preferenceUser='',localPreferences={}
+function preferenceKey(i){return 'swiftport.office.v1.'+preferenceUser+'.'+i}
+function preferences(i){
+ if(localPreferences[i])return localPreferences[i]
+ const result={paused:false,counts:suggestions[i].map(()=>0)}
+ if(preferenceUser)try{
+  const saved=JSON.parse(localStorage.getItem(preferenceKey(i)))
+  result.paused=saved?.paused===true
+  result.counts=result.counts.map((_,k)=>Number.isSafeInteger(saved?.counts?.[k])?Math.max(0,Math.min(9999,saved.counts[k])):0)
+ }catch{}
+ return localPreferences[i]=result
+}
+function storeCounts(i){
+ if(preferenceUser)try{localStorage.setItem(preferenceKey(i),JSON.stringify(preferences(i)))}catch{}
+}
+function preferredDimension(){
+ const c=preferences(4).counts
+ return c[3]>Math.max(c[0],c[4])?'client':c[4]>c[0]&&c[4]>=c[3]?'vessel':'ref'
+}
+function learn(i,text){
+ const p=preferences(i)
+ if(p.paused)return
+ const q=normalize(text),op=operation(i,q)
+ if(!operations[i]?.has(op))return
+ const k=[op==='agenda'?1:0,op==='capacity'?1:/buque|barco/.test(q)?2:0,/proveedor/.test(q)?1:0,/sin factur|sin documento/.test(q)?1:0,op==='costs'?2:/compar|mensual|meses/.test(q)?5:/buque|barco/.test(q)?4:/cliente/.test(q)?3:/perdidas/.test(q)?1:0,/vencim/.test(q)?2:/cobrad/.test(q)?0:1][i]
+ p.counts[k]=Math.min(9999,p.counts[k]+1)
+ storeCounts(i);paintPreferences(i)
+}
+function paintPreferences(i){
+ const p=preferences(i)
+ $('suggested').innerHTML=suggestions[i].map((s,k)=>({s,k})).sort((a,b)=>p.counts[b.k]-p.counts[a.k]).map(({s,k})=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+esc(s)+'</button>').join('')
+ $('preferences').innerHTML='<summary>Preferencias · '+(p.paused?'Pausadas':'Activas')+'</summary><small>Solo se cuentan temas de consulta en este navegador. No se guardan mensajes ni cifras de la empresa en las preferencias.</small><div class="flex"><button onclick="toggleLearning()">'+(p.paused?'Reanudar':'Pausar')+'</button><button onclick="forgetTopics()">Borrar preferencias</button></div>'
+}
+function toggleLearning(){
+ const p=preferences(speaker);p.paused=!p.paused;storeCounts(speaker);paintPreferences(speaker)
+}
+function forgetTopics(){
+ const p=preferences(speaker);p.counts.fill(0);storeCounts(speaker);paintPreferences(speaker)
 }
