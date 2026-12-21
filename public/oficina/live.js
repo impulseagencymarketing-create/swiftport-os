@@ -32,7 +32,7 @@ function listRows(){
  $('list').innerHTML=items.slice(0,limit).map(({fields:[title,meta,...rest],index})=>'<article class="card"><b>'+esc(title||'Sin nombre')+'</b><small>'+esc(meta)+'</small>'+rest.filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')+(['stock','history'].includes(current)?photoButton(groups[current][index],current,index):'')+'</article>').join('')+(items.length>limit?'<button onclick="limit+=40;listRows()">Mostrar más</button>':'')
 }
 function clearView(message){
- for(const controller of runningTeam)controller.abort();useTeam=false;clearPhotos();preferenceUser="";localPreferences={};financeRows=[];audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
+ for(const controller of runningTeam)controller.abort();useTeam=false;clearPhotos();preferenceUser="";localPreferences={};dialogue=people.map(()=>({}));financeRows=[];audit.length=0;conversations=people.map(()=>[]);mapCargo([],[]);hideCargo();$('cargoTip').innerHTML='';clearInterval(animation);animation=null;groups={};routes=[];info=null
  if(panel.open)panel.close();panel.innerHTML='';$('dashboard').hidden=true;$('gate').hidden=false
  $('gate').innerHTML=esc(message)+'<a href="/">Abrir Swiftport OS e iniciar sesión</a><button onclick="refresh()">Volver a comprobar</button>'
 }

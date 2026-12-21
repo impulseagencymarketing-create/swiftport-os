@@ -117,7 +117,8 @@ function financeReply(q){
  }
  const ref=q.match(/\bsw \d+(?: \d+)*/)?.[0]
  if(ref)parts=parts.filter(a=>a.refs.some(r=>normalize(r)===ref))
- const named=q.match(/\b(?:del|para el|de el) (cliente|buque|barco) (.+?)(?= en | entre | desde | durante |$)/)
+ const named=q.match(/\b(?:del|para el|de el|en el|con el|el) (cliente|buque|barco) (.+?)(?= en | entre | desde | durante |$)/)
+ if(!named&&/\b(?:en|con|del|de) (?:el )?(?:buque|barco|cliente)$/.test(q))return '¿Qué nombre de buque o cliente quieres consultar?'
  if(named)parts=parts.filter(a=>normalize(a[named[1]==='cliente'?'client':'vessel'])===named[2])
  const months=monthlyQuery(q)
  if(months.length>1||/compar|meses|mensual/.test(q)){

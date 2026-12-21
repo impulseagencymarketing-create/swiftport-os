@@ -49,6 +49,14 @@ const operations=[
 ].map(keys=>new Set(keys))
 const labels={routes:'Transportes',agenda:'Agenda de tráfico',stock:'Mercancía',capacity:'Capacidad',expenses:'Gastos',billing:'Pendientes de facturar',finance:'Resumen financiero',costs:'Gastos totales',collections:'Cobros y vencimientos'}
 function operation(i,q){
+ if(!/\b(crea|envia|elimina|borra|registra|modifica|cambia|edita|actualiza|emite|marca|anula|guarda|archiva|mueve|paga|cobra|corrige|cambiar|borrar|eliminar|modificar|sube|baja|quita)\b/.test(q)){
+  if(/\b(ganado|ganamos|ganancias?|ganando|perdimos|perdido|gan[oae]|ganar|nos dejo|nos deja|nos reporto|rentable|rentabilidad|beneficios?|margenes?|resultado|perdidas?)\b/.test(q)&&!/mercancia|almacen|stock|bulto|pendiente de facturar|proveedor/.test(q))return 'finance'
+  if(i===4&&/\b(ultimo barco|ultimo buque|barco anterior|buque anterior|ultima escala|facturamos|ventas|cuanto se facturo|cuanto hemos facturado)\b/.test(q)&&!/almacen|mercancia|stock|pendiente|bulto/.test(q))return 'finance'
+  if(i===0&&/que hay hoy|que tenemos hoy|que toca hoy/.test(q))return 'agenda'
+  if(i===3&&/que falta por emitir|que falta por cobrar y facturar|sin emitir|por emitir/.test(q))return 'billing'
+  if(i===5&&/que nos deben|quien debe|por ingresar/.test(q))return 'collections'
+ }
+ if(/\b(corrige|cambiar|borrar|eliminar|modificar|sube|baja|quita)\b/.test(q))return 'write'
  if(/\b(crea|crear|envia|enviar|elimina|borra|registra|modifica|cambia|edita|actualiza|emite|haz una|marca|cobra|paga|anula|guarda|archiva|factura el|mueve)\b/.test(q))return 'write'
  const matches=[]
  if(/capacidad|ocupacion|espacio|huecos|plazas|sitio queda/.test(q))matches.push('capacity')
@@ -109,7 +117,7 @@ function readDepartment(i,key,q){
  }
  case 'collections':{
   if(!Array.isArray(groups.invoices))return 'No he podido consultar los cobros.'
-  if(/pagos?|pagad|por cobrar|pendiente.*cobr|vencid/.test(q))return 'No puedo confirmar pagos, deudas ni saldos vencidos. Puedo consultar estados de facturas y vencimientos registrados.'
+  if(/que nos deben|quien debe|por ingresar|pagos?|pagad|por cobrar|pendiente.*cobr|vencid/.test(q))return 'No puedo confirmar pagos, deudas ni saldos vencidos. Puedo consultar estados de facturas y vencimientos registrados.'
   const due=/vencim|vencid/.test(q)
   const state=/cobrad/.test(q)?'Cobrado':'Facturado'
   const items=scopeOf(q,groups.invoices.filter(a=>!a.groupedInto&&a.estado===state&&(!due||a.vencimiento)),a=>[a.numero||a.id,a.cliente])
@@ -135,17 +143,17 @@ function consult(i,text){
  audit.unshift([new Date().toLocaleTimeString('es-ES'),people[i][0],allowed?labels[key]:key==='write'?'Cambio bloqueado':key?'Fuera del área':'Sin consulta'])
  audit.length=Math.min(100,audit.length)
  if(allowed)return {reply,allowed}
- if(key==='write')return {reply:'Solo tengo acceso de consulta. No he cambiado ningún registro.'}
+ if(key==='write')return {reply:'No he cambiado ningún registro. La oficina es de solo lectura. Puedo ayudarte a revisar '+specialties[i]+' antes de que hagas el cambio en Swiftport OS.'}
  const other=operations.findIndex(keys=>keys.has(key))
  const hint=other>=0?'Para eso, consulta a '+people[other][0]+'. ':key==='mixed'?'Consulta un tema cada vez. ':''
- return {reply:hint+'Soy '+people[i][0]+' y solo consulto '+people[i][1]+'. Prueba con «'+suggestions[i][0]+'».'}
+ return {reply:hint+'¿Quieres consultar '+specialties[i]+'?'+(i===4?' Puedes indicar un barco, un cliente o un periodo.':'')}
 }
-const answer=(i,text)=>consult(i,text).reply
+const answer=(i,text)=>conversation(i,text).reply
 function chat(i){
  if(i===boss)return directory()
  current='chat';speaker=i;hideCargo()
  show('<canvas data-id="'+i+'" width="38" height="40"></canvas><div><h2>'+people[i][0]+'</h2><small>'+people[i][1]+' · Consultas de solo lectura</small></div>',
- (i===4?'<button class="primary wide" onclick="openFinance()">Ver rentabilidad y comparar meses →</button>':'')+teamControl()+'<div id="thread" role="log" aria-live="polite"></div><div class="prompts" id="suggested"></div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><details class="method" id="preferences"></details>')
+ (i===4?'<button class="primary wide" onclick="openFinance()">Ver rentabilidad y comparar meses →</button>':'')+'<details class="method advice"><summary>Ayuda externa opcional</summary>'+teamControl()+'</details><div id="thread" role="log" aria-live="polite"></div><div class="prompts" id="suggested"></div><form id="askForm"><input required maxlength="250" id="question" autocomplete="off" aria-label="Pregunta" placeholder="Pregunta a '+people[i][0]+'…"><button class="primary">Enviar</button></form><details class="method" id="preferences"></details>')
  paintPreferences(i)
  $('askForm').onsubmit=e=>{e.preventDefault();ask($('question').value)}
  paintChat()
@@ -159,8 +167,9 @@ function ask(text){
  const q=text.trim()
  if(!q||!info)return
  const history=conversations[speaker]
- const result=consult(speaker,q)
- if(result.allowed)learn(speaker,q)
+ const result=conversation(speaker,q)
+ if(result.allowed)learn(speaker,result.topic||q)
+ paintPreferences(speaker)
  history.push([q,result.reply,stamp])
  if(history.length>20)history.shift()
  $('question').value='';paintChat();if(result.allowed)requestTeam(speaker,history[history.length-1])
@@ -179,6 +188,8 @@ function preferences(i){
  const result={paused:false,counts:suggestions[i].map(()=>0)}
  if(preferenceUser)try{
   const saved=JSON.parse(localStorage.getItem(preferenceKey(i)))
+  if(['brief','full'].includes(saved?.style))result.style=saved.style
+  if(i===4&&['client','vessel','ref'].includes(saved?.dimension))result.dimension=saved.dimension
   result.paused=saved?.paused===true
   result.counts=result.counts.map((_,k)=>Number.isSafeInteger(saved?.counts?.[k])?Math.max(0,Math.min(9999,saved.counts[k])):0)
  }catch{}
@@ -188,6 +199,7 @@ function storeCounts(i){
  if(preferenceUser)try{localStorage.setItem(preferenceKey(i),JSON.stringify(preferences(i)))}catch{}
 }
 function preferredDimension(){
+ if(preferences(4).dimension)return preferences(4).dimension
  const c=preferences(4).counts
  return c[3]>Math.max(c[0],c[4])?'client':c[4]>c[0]&&c[4]>=c[3]?'vessel':'ref'
 }
@@ -203,11 +215,157 @@ function learn(i,text){
 function paintPreferences(i){
  const p=preferences(i)
  $('suggested').innerHTML=suggestions[i].map((s,k)=>({s,k})).sort((a,b)=>p.counts[b.k]-p.counts[a.k]).map(({s,k})=>'<button onclick="ask(suggestions[speaker]['+k+'])">'+esc(s)+'</button>').join('')
- $('preferences').innerHTML='<summary>Preferencias · '+(p.paused?'Pausadas':'Activas')+'</summary><small>Solo se cuentan temas de consulta en este navegador. No se guardan mensajes ni cifras de la empresa en las preferencias.</small><div class="flex"><button onclick="toggleLearning()">'+(p.paused?'Reanudar':'Pausar')+'</button><button onclick="forgetTopics()">Borrar preferencias</button></div>'
+ if(i===4)$('suggested').innerHTML='<button onclick="ask(voyagePrompt())">'+(dialogue[4].day?'Barco anterior':'Último barco')+'</button>'+$('suggested').innerHTML
+ if(i===4&&dialogue[i].choices?.length>1&&!dialogue[i].selected){
+  $('suggested').innerHTML=dialogue[i].choices.slice(0,8).map((a,j)=>'<button onclick="ask(String('+(j+1)+'))">'+esc(join(a.name,a.ref))+'</button>').join('')+$('suggested').innerHTML
+ }
+ $('preferences').innerHTML='<summary>Preferencias · '+(p.paused?'Pausadas':'Activas')+'</summary><small>En este navegador se guardan los temas frecuentes y el formato elegido. Puedes decir «prefiero respuestas breves» o «prefiero respuestas detalladas». No se guardan mensajes ni cifras de la empresa en las preferencias.</small><div class="flex"><button onclick="toggleLearning()">'+(p.paused?'Reanudar':'Pausar')+'</button><button onclick="forgetTopics()">Borrar preferencias</button></div>'
 }
 function toggleLearning(){
  const p=preferences(speaker);p.paused=!p.paused;storeCounts(speaker);paintPreferences(speaker)
 }
 function forgetTopics(){
- const p=preferences(speaker);p.counts.fill(0);storeCounts(speaker);paintPreferences(speaker)
+ const p=preferences(speaker);p.counts.fill(0);delete p.style;delete p.dimension;storeCounts(speaker);paintPreferences(speaker)
+}
+
+function voyagePrompt(){return dialogue[4].day?"¿Y el anterior?":"¿Cuánto hemos ganado en el último barco?"}
+// Session-only context. Only enumerated presentation choices can persist.
+let dialogue=people.map(()=>({}))
+const specialties=['transportes activos o la agenda de hoy','existencias, buques o espacio disponible','gastos por expediente o proveedor','documentos pendientes y expedientes sin factura','beneficios, ventas y costes por buque, operación o cliente','facturas cobradas y vencimientos registrados']
+function lastVoyage(q,state){
+ if(!Array.isArray(groups.invoices))return 'No he podido leer Facturación. Pulsa Actualizar para volver a intentarlo.'
+ const rows=operationRows(groups.cases,groups.invoices).map(row=>{
+  const names=[...new Set(row.parts.map(d=>d.vessel))]
+  return {...row,name:names.join(' / '),day:row.parts.map(d=>d.day).sort().at(-1)}
+ })
+ const dated=rows.filter(r=>r.day&&r.name!=='Sin buque').sort((a,b)=>b.day.localeCompare(a.day))
+ const dates=[...new Set(dated.map(r=>r.day))]
+ const previous=/anterior|penultim/.test(q)
+ const index=previous?(state.day&&!/penultim/.test(q)?dates.findIndex(d=>d<state.day):1):0
+ const date=dates[index]
+ if(!date&&!previous){delete state.day;delete state.selected;delete state.choices;state.needVessel=true}
+ if(!date)return previous?'No encuentro otro buque con una fecha anterior. Puedes buscar por nombre o expediente.':'No tengo operaciones de buques con fecha de documento. Dime el nombre del buque o el expediente para buscar su margen.'
+ const options=dated.filter(r=>r.day===date)
+ const fmtDay=date.split('-').reverse().join('/')
+ delete state.needVessel;state.day=date;state.choices=options.map(r=>({name:r.name,ref:r.ref}))
+ if(options.length>1){
+  state.selected=null
+  return 'Hay '+options.length+' operaciones con la misma fecha de documento ('+fmtDay+'). ¿Cuál quieres revisar?'+bullet(options.map((r,j)=>(j+1)+'. '+join(r.name,r.ref)))+'\nResponde con el número o la referencia.'
+ }
+ state.selected=options[0].ref
+ return voyageResult(options[0],date,rows)
+}
+function voyageResult(row,day,rows){
+ const title=join(row.name,row.ref,day.split('-').reverse().join('/'))
+ const group=row.refs.length>1?' Es una factura conjunta. El resultado corresponde al grupo completo.':''
+ const missing=rows.filter(r=>!r.day).length
+ const caveat='\nOrden por fecha de documento, no por llegada a puerto.'+(missing?' Hay '+missing+' operaciones sin fecha.':'')+group
+ if(row.rate==null)return title+'\nVentas: '+money(row.sales)+'. No puedo confirmar el beneficio. '+row.reason+'. Revisa el expediente en Swiftport OS.'+caveat
+ return title+'\n'+(row.profit<0?'Pérdida':row.profit===0?'Resultado':'Beneficio')+': '+money(Math.abs(row.profit))+' · Margen: '+marginText(row.rate)+'.\nVentas: '+money(row.sales)+' · Costes: '+money(row.cost)+' · '+row.docs+' '+(row.docs===1?'documento':'documentos')+'.'+caveat
+}
+function recentFinance(q,state){
+ const recent=/\b(ultimo|ultima|penultimo|penultima|anterior|mas reciente)\b/.test(q)
+ const ship=/\b(barco|buque|navio|embarcacion|escala)\b/.test(q)
+ if(recent&&(ship||state.day)&&!/mes|semana|ano|trimestre|cliente/.test(q)){
+  if(/lleg|atrac|descarg|zarp|salio/.test(q))return 'En Finanzas puedo ordenar por fecha de documento. ¿Quieres el último buque facturado?'
+  return lastVoyage(q,state)
+ }
+ if(!state.day||!state.choices)return null
+ const pick=q.replace(/^(?:no |me referia al |me referia a |era |quiero |el |la |numero |opcion |buque |barco |expediente )+/g,'')
+ let chosen=state.choices.filter((a,j)=>String(j+1)===pick||normalize(a.ref)===pick||normalize(a.name)===pick)
+ if(!chosen.length&&/^(?:y |dame |dime |cual fue |cuanto fue |cuanto fueron |muestrame |el |los |las |su |sus |que |cuanto )*(?:margen|porcentaje|beneficio|costes?|gastos?|resultado|ventas|detalle|desglose|hemos ganado|ganamos|cliente|como lo calculaste)(?: de ese barco| de ese buque| tuvo)?$/.test(q)){
+  chosen=state.choices.filter(a=>a.ref===state.selected)
+  if(!chosen.length)return 'Necesito que elijas una operación por número o referencia antes de calcularlo.'
+ }
+ if(chosen.length>1)return 'Hay varias operaciones para ese buque. Indica el número de la lista.'
+ if(!chosen.length)return null
+ if(!Array.isArray(groups.invoices))return 'Facturación no disponible.'
+ const rows=operationRows(groups.cases,groups.invoices)
+ const row=rows.find(a=>a.ref===chosen[0].ref)
+ if(!row||!row.parts.some(a=>a.day===state.day))return 'Esa operación ya no aparece. Pídeme de nuevo el último barco.'
+ state.selected=row.ref
+ return voyageResult({...row,name:chosen[0].name},state.day,rows)+(/cliente/.test(q)?'\nCliente: '+[...new Set(row.parts.map(d=>d.client))].join(', '):'')
+}
+function correction(i,q,state){
+ const reset=/^(?:olvida|borra|restablece) (?:mis |las )?preferencias$/.test(q)
+ const style=/\b(breve|breves|corto|cortas|resumido|resumidas|solo totales|solo el total|mas corto|sin detalle|resumelo)\b/.test(q)?'brief':/\b(detallado|detalladas|mas detalle|con detalle|con desglose|completo|completas|desglosalo)\b/.test(q)?'full':''
+ const dim=i===4&&/por (cliente|buque|barco|operacion|expediente)s?\b/.test(q)?dimensionFor(q):''
+ const explicit=/\b(prefiero|siempre|recuerda|a partir de ahora|por defecto|en adelante|quiero que|cambia la vista|cambia el formato)\b/.test(q)
+ if(!reset&&!(style||dim&&explicit))return null
+ const p=preferences(i)
+ if(reset){
+  p.counts.fill(0);delete p.style;delete p.dimension;storeCounts(i)
+  return {reply:'He borrado mis preferencias de presentación y los contadores de temas.'}
+ }
+ if(!explicit&&(!style||!state.last||!/^(?:mas corto|mas detalle|resumelo|desglosalo|solo el total|solo totales|con detalle|sin detalle|mas breve|mas resumido|con desglose)$/.test(q)))return null
+ if(explicit&&p.paused)return {reply:'Las preferencias están pausadas. Puedes reanudarlas en Preferencias para guardar este cambio.'}
+ if(explicit){
+  if(style)p.style=style
+  if(dim)p.dimension=dim
+  storeCounts(i)
+ }
+ const message=explicit?'Usaré '+[style==='brief'?'respuestas breves':style?'respuestas detalladas':'',dim?({client:'la vista por cliente',vessel:'la vista por buque',ref:'la vista por operación'})[dim]:''].filter(Boolean).join(' y ')+'.':''
+ return {reply:message,replay:dim?'rentabilidad por '+({client:'cliente',vessel:'buque',ref:'operacion'})[dim]:state.last,style}
+}
+function presentReply(i,reply,style){
+ if((style||preferences(i).style)!=='brief')return reply
+ if(reply.includes('Orden por fecha'))return reply.split('\n').filter(l=>!l.startsWith('Ventas: ')||l.includes('No puedo')).join('\n')
+ if(reply.includes('¿Cuál quieres')||reply.includes('No puedo confirmar'))return reply
+ const lines=reply.split('\n')
+ return lines.length>3?lines.slice(0,2).join('\n')+'\nPuedes pedirme «más detalle».':reply
+}
+function conversation(i,text){
+ const q=normalize(text),state=dialogue[i]
+ if(!Number.isInteger(i)||!info||!state||!operations[i])return {reply:'Consulta no disponible.'}
+ const greet=/^(hola|holaa+|buenas|buenos dias|buenas tardes|buenas noches|hey)(?: (marta|giani|moises|carlos|lucia|leo))?$/
+ if(greet.test(q))return {reply:'¡Hola! Soy '+people[i][0]+'. ¿Revisamos '+specialties[i]+'?'+(i===4?' Puedo empezar por el beneficio del último barco.':'')}
+ if(/^(gracias|muchas gracias|perfecto|vale|ok)$/.test(q))return {reply:'De acuerdo. Si quieres, seguimos con otra consulta.'}
+ if(/^(?:no |eso |asi )?(?:no es eso|no era eso|esta mal|te equivocas|eso no|no lo has entendido|no has entendido|incorrecto)$/.test(q)||q==='no'){
+  return {reply:'¿Qué parte corrijo? '+['Puedes indicar «del conductor …» o pedir la agenda de hoy.','Dime «del buque …» o «de la referencia …».','Dime «del proveedor …» o «del expediente …».','Puedes precisar «del cliente …» o «sin factura».','Dime «el anterior», «por cliente» o «del buque …».','Indica «facturas cobradas» o «facturas facturadas».'][i]}
+ }
+ if(i===4&&/^(?:que |cuanto |dime |quiero saber |y )*(?:hemos ganado|ganamos|beneficio|margen|rentabilidad|ingresos|ventas)? ?(?:el |este |del |en el )?(?:ultimo mes|mes pasado|este mes|mes anterior|mes actual)$/.test(q)){
+  const now=new Date(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date())+'T00:00:00Z')
+  now.setUTCDate(1)
+  if(!/este mes|mes actual/.test(q))now.setUTCMonth(now.getUTCMonth()-1)
+  return conversation(i,'rentabilidad en '+monthsES[now.getUTCMonth()]+' de '+now.getUTCFullYear())
+ }
+ const edit=correction(i,q,state)
+ if(edit&&!edit.replay)return edit
+ let query=edit?.replay||q
+ if(i===4&&state.needVessel&&!edit&&!operation(i,q)&&!q.startsWith('no '))query='rentabilidad del buque '+q
+ const raw=operation(i,query)
+ if(raw==='write')return consult(i,query)
+ if(i===4&&state.day&&/^(?:y )?(?:comparalo|compara|comparame)(?: con)? (?:el )?anterior$/.test(query)){
+  const current=recentFinance('detalle',state)
+  if(!state.selected||!current)return {reply:'Elige primero el buque por número o referencia.'}
+  const before=lastVoyage('anterior',{...state})
+  return {reply:current+'\n\nAnterior\n'+before,allowed:true,topic:'rentabilidad por buque'}
+ }
+ if(i===4&&['','finance','stock','costs','expenses','collections','billing'].includes(raw)&&!/almacen|mercancia|proveedor|stock|bulto|pendiente|vencimiento/.test(query)){
+  const reply=recentFinance(query,state)
+  if(reply!=null){
+   audit.unshift([new Date().toLocaleTimeString('es-ES'),'Marta','Resultado por buque']);if(audit.length>100)audit.pop()
+   if(!edit)state.last=state.selected?'detalle':query
+   return {reply:[edit?.reply,presentReply(i,reply,edit?.style)].filter(Boolean).join('\n'),allowed:true,topic:'rentabilidad por buque'}
+  }
+ }
+ if(state.last&&!edit){
+  const follow=query.replace(/^(?:no |me referia a |queria |mejor |y |ahora |en vez de eso )+/,'').replace(/^(?:me referia al|al|el) (barco|buque|cliente|proveedor|conductor|expediente) /,'del $1 ')
+  if(i===4&&/^(por (cliente|barco|buque|operacion)|del (buque|cliente|barco) |en (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))/.test(follow)){
+   const period=state.last.match(/\ben (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de)?(?: 20\d\d)?\b/)?.[0]
+   const oldDim=dimensionFor(state.last)
+   const preserve=/^en /.test(follow)&&(state.last.match(/del (?:cliente|barco|buque) .+?(?= en |$)/)?.[0]||({client:'por cliente',vessel:'por buque',ref:'por operacion'})[oldDim])
+   query='rentabilidad '+(preserve?preserve+' ':'')+follow+(period&&!monthlyQuery(follow).length?' '+period:'')
+  }else if(/^(del (buque|cliente|proveedor|conductor|expediente)|de la referencia) /.test(follow)&&i!==4){
+   const key=operation(i,state.last)
+   if(operations[i].has(key))query=(key==='collections'?(/cobrad/.test(state.last)?'facturas cobradas':'facturas facturadas'):key==='agenda'?'agenda':labels[key])+' '+follow
+  }else if(/^(y )?(en total|otra vez|actualiza la consulta|repite|recalcula)$/.test(query))query=state.last
+ }
+ const result=consult(i,query)
+ if(result.allowed){
+  state.last=query;delete state.needVessel;delete state.day;delete state.choices;delete state.selected
+  result.reply=[edit?.reply,presentReply(i,result.reply,edit?.style)].filter(Boolean).join('\n')
+  result.topic=query
+ }
+ return result
 }
