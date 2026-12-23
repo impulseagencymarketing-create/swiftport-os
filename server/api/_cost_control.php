@@ -6,10 +6,16 @@ function cost_signature(array $g): string {
     $data=[];foreach($fields as $f)$data[$f]=$g[$f]??null;
     return hash('sha256',json_encode($data,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
 }
+function cost_external_transport(array $t): bool {
+    $driver=trim((string)($t['conductor']??$t['asignado']??''));
+    return str_starts_with($driver,'Externo · ')||(!empty($t['proveedorId'])&&($driver===''||$driver==='Sin asignar'));
+}
 function cost_vehicle_validate(array $data,array $stored): array {
     $previous=array_column($stored['transports']??[],null,'id');$byId=[];$groups=[];
     foreach($data['transports'] as &$t){
         foreach(['costVehicleId','distanceKm'] as $key)if(!array_key_exists($key,$t)&&array_key_exists($key,$previous[$t['id']]??[]))$t[$key]=$previous[$t['id']][$key];
+        if(cost_external_transport($t)){$t['costVehicleId']='external';$t['distanceKm']='';$t['vehiculo']='';}
+        elseif(($t['costVehicleId']??'')==='external'&&!empty($t['conductor'])&&$t['conductor']!=='Sin asignar'){$t['costVehicleId']='';$t['distanceKm']='';$t['vehiculo']='';}
         if(isset($t['costVehicleId'])&&!in_array($t['costVehicleId'],['','dacia','truck','external'],true))throw new InvalidArgumentException('Vehículo no válido.');
         if(isset($t['distanceKm'])&&$t['distanceKm']!==''){
             if(!is_numeric($t['distanceKm'])||(float)$t['distanceKm']<0||(float)$t['distanceKm']>20000)throw new InvalidArgumentException('Revisa los kilómetros totales del viaje.');
@@ -54,7 +60,7 @@ function cost_services(array $state): array {
         // A completed case does not turn a future scheduled service into a past expense.
         if(!$done||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$day)||$day>(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('Y-m-d'))continue;
         $rows[]=['id'=>$t['id'],'tripId'=>$t['sharedTripId']??$t['id'],'caseRef'=>$c['id'],'buque'=>$c['buque']??'',
-            'day'=>$day,'person'=>trim($t['conductor']??$e['asignado']??''),'vehicleId'=>$t['costVehicleId']??'',
+            'day'=>$day,'person'=>trim($t['conductor']??$e['asignado']??''),'vehicleId'=>cost_external_transport($t)?'external':($t['costVehicleId']??''),
             'vehicle'=>$t['vehiculo']??'','km'=>$t['distanceKm']??null,'route'=>($t['origen']??'').' → '.($t['destino']??''),
             'port'=>$c['puerto']??''];
     }

@@ -1,5 +1,5 @@
 import VehicleCostFields from './VehicleCostFields.jsx';
-import {vehicleCostFields} from './vehicleCosts.mjs';
+import {vehicleCostFields,usesOwnVehicle} from './vehicleCosts.mjs';
 import {syncInvoiceOperation,operationSnapshot,syncGroupedInvoiceOperations} from './invoiceOperationSync.mjs';
 import LimaniPoRequest from './LimaniPoRequest.jsx';
 import HoldedContactPicker from './HoldedContactPicker.jsx';
@@ -2461,7 +2461,7 @@ function App({auth,finance,onFinanceChange,onLogout}){
       const next=syncSharedTripSchedule({cases,transports,calendarEvents},event);
       return persistOperational(next.cases,next.transports,warehouseEntries,customs,next.calendarEvents,providers,vessels,deletedVesselKeys,{action:'shared_trip.schedule',details:{tripId:event.sharedTripId}}).then(()=>{setCases(next.cases);setTransports(next.transports);setCalendarEvents(next.calendarEvents);notify('Horario, conductor y vehículo actualizados en todo el viaje')}).catch(reason=>{notify(reason.message);throw reason});
     }
-    let colored={...event,tipoServicio:event.tipoServicio||(event.transporte?'Transporte':'Recepción'),color:calendarTone(event,cases)};
+    let colored={...event,...vehicleCostFields(event),tipoServicio:event.tipoServicio||(event.transporte?'Transporte':'Recepción'),color:calendarTone(event,cases)};
     if(!isTransportCalendarEvent(colored)){notify('El calendario solo muestra transportes. Las recepciones se registran desde Almacén/Expediente.');return}
     colored=manualCalendarSchedule(colored);
     let nextTransports=transports;
@@ -3098,17 +3098,17 @@ const calendarServiceStatus=(event,cases=[])=>{
 };
 function DriverLegend({events=[],cases=[]}){const ports=[...new Set((events||[]).filter(isActiveTransportCalendarEvent).map(event=>cases.find(item=>item.id===event.expediente)?.puerto||event.puerto).filter(Boolean).map(port=>String(port).trim().toUpperCase()))].sort();return <div className="driver-legend port-legend"><span><i className="gray"/>Puerto sin indicar</span>{ports.map(port=><span key={port}><i className={portTone(port)}/>{port}</span>)}</div>}
 const cleanCalendarText=value=>normalizeTextEncoding(String(value||''));
-function CalendarEventContent({event,cases,compact=false}){const related=cases.find(item=>item.id===event.expediente);const schedule=related?portCallSchedule(related):null;const missingTime=calendarNeedsTime(event);const port=cleanCalendarText(related?.puerto||event.puerto||'');const status=calendarServiceStatus(event,cases);const route=event._tripStops?sharedTripRoute(event):routeParts(event);const routeLabel=cleanCalendarText([route.origen,route.destino].filter(Boolean).join(' → '));const vessel=cleanCalendarText(event.sharedTripId?tripVessels(event,cases):related?.buque||event.titulo||'Buque sin indicar');const service=cleanCalendarText(event.sharedTripId?'Viaje compartido · '+tripStops(event).length+' entregas':event.tipoServicio||'Transporte');const assigned=cleanCalendarText(event.asignado||'Sin asignar');return <><span className={`calendar-status-pill ${status.className}`} title={cleanCalendarText(status.label)}>{status.icon}<em>{cleanCalendarText(status.label)}</em></span><time>{missingTime?calendarPendingLabel(event):`${event.inicio}${event.fin?`–${event.fin}`:''}`}</time><b className="calendar-vessel-name">{vessel}</b>{port&&<b className="calendar-port-name">{port}</b>}{!compact&&<small className="calendar-service">{service}</small>}{routeLabel&&<small className="calendar-route">{routeLabel}</small>}{!compact&&missingTime&&<small className="calendar-provisional">PENDIENTE ETB / HORA</small>}{!compact&&<small>{assigned}{event.vehiculo&&event.vehiculo!=='Por asignar'?' · '+event.vehiculo:''}</small>}{!compact&&schedule&&<small className="calendar-port-call">LLEGADA  -  ETA {cleanCalendarText(schedule.eta)}</small>}</>}
+function CalendarEventContent({event,cases,compact=false}){const related=cases.find(item=>item.id===event.expediente);const schedule=related?portCallSchedule(related):null;const missingTime=calendarNeedsTime(event);const port=cleanCalendarText(related?.puerto||event.puerto||'');const status=calendarServiceStatus(event,cases);const route=event._tripStops?sharedTripRoute(event):routeParts(event);const routeLabel=cleanCalendarText([route.origen,route.destino].filter(Boolean).join(' → '));const vessel=cleanCalendarText(event.sharedTripId?tripVessels(event,cases):related?.buque||event.titulo||'Buque sin indicar');const service=cleanCalendarText(event.sharedTripId?'Viaje compartido · '+tripStops(event).length+' entregas':event.tipoServicio||'Transporte');const assigned=cleanCalendarText(event.asignado||'Sin asignar');return <><span className={`calendar-status-pill ${status.className}`} title={cleanCalendarText(status.label)}>{status.icon}<em>{cleanCalendarText(status.label)}</em></span><time>{missingTime?calendarPendingLabel(event):`${event.inicio}${event.fin?`–${event.fin}`:''}`}</time><b className="calendar-vessel-name">{vessel}</b>{port&&<b className="calendar-port-name">{port}</b>}{!compact&&<small className="calendar-service">{service}</small>}{routeLabel&&<small className="calendar-route">{routeLabel}</small>}{!compact&&missingTime&&<small className="calendar-provisional">PENDIENTE ETB / HORA</small>}{!compact&&<small>{assigned}{usesOwnVehicle(event)&&event.vehiculo&&event.vehiculo!=='Por asignar'?' · '+event.vehiculo:''}</small>}{!compact&&schedule&&<small className="calendar-port-call">LLEGADA  -  ETA {cleanCalendarText(schedule.eta)}</small>}</>}
 function CalendarDriverSelect({event,team,providers=[],saveEvent}){
   const drivers=team.filter(member=>hasRole(member,'operations')||hasRole(member,'driver'));
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
-  const save=async patch=>{setSaving(true);setError('');try{await saveEvent({...withoutCalendarLayout(event),...patch})}catch(reason){setError(reason.message||'No se pudo guardar. Vuelve a intentarlo.')}finally{setSaving(false)}};
+  const save=async patch=>{setSaving(true);setError('');try{const next={...withoutCalendarLayout(event),...patch};await saveEvent({...next,...vehicleCostFields(next)})}catch(reason){setError(reason.message||'No se pudo guardar. Vuelve a intentarlo.')}finally{setSaving(false)}};
   return <div className="calendar-driver-quick calendar-service-assignment" onPointerDown={pointer=>pointer.stopPropagation()} onClick={click=>click.stopPropagation()}>
     <label><span>Transportista / conductor</span><TransportAssigneeSelect driver={event.asignado} providerId={event.proveedorId} team={drivers} providers={providers} disabled={saving} onChange={save}/></label>
-    <label><span>Vehículo</span><select aria-label="Vehículo del servicio" disabled={saving} value={event.costVehicleId||''} onChange={change=>save({costVehicleId:change.target.value,vehiculo:({'dacia':'Dacia · Gasolina','truck':'Camión · Gasóleo','external':'Externo / otro'})[change.target.value]||''})}>
-      <option value="">Por asignar</option><option value="dacia">Dacia · Gasolina</option><option value="truck">Camión · Gasóleo</option><option value="external">Externo / otro</option>
-    </select></label>
+    {usesOwnVehicle(event)&&<label><span>Vehículo</span><select aria-label="Vehículo del servicio" disabled={saving} value={event.costVehicleId||''} onChange={change=>save({costVehicleId:change.target.value,vehiculo:({'dacia':'Dacia · Gasolina','truck':'Camión · Gasóleo','external':'Externo / otro'})[change.target.value]||''})}>
+      <option value="">Por asignar</option><option value="dacia">Dacia · Gasolina</option><option value="truck">Camión · Gasóleo</option>
+    </select></label>}
     {error&&<small role="alert">{error}</small>}
   </div>;
 }

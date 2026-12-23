@@ -33,3 +33,9 @@ $import=['id'=>'daily','invoice'=>['date'=>$day,'supplier'=>'Restaurant','concep
 $projected=expense_project($state,[$import]);ok($projected['cases'][0]['gastos'][0]['receiptVerified']===false,'New daily cost stays pending');
 ok(expense_project($projected,[$import])===$projected,'Projection idempotent');
 echo "Cost control: all checks passed\n";
+
+$external=$state;$external['transports']=array_map(fn($t)=>array_replace($t,['conductor'=>'Externo · Carrier','proveedorId'=>'P']),$state['transports']);
+ok(cost_fuel(cost_services($external),[],$settings)===[],'External provider never gets own fuel, even with stale vehicle and km');
+$clean=cost_vehicle_validate($external,$state);ok($clean['transports'][0]['costVehicleId']==='external'&&$clean['transports'][0]['distanceKm']===''&&$clean['transports'][0]['vehiculo']==='','External save clears own fuel parameters');
+$back=$clean;$back['transports']=array_map(fn($t)=>array_replace($t,['conductor'=>'Ana','proveedorId'=>'']),$clean['transports']);
+$back=cost_vehicle_validate($back,$clean);ok($back['transports'][0]['costVehicleId']==='','Returning to staff requires vehicle assignment');
