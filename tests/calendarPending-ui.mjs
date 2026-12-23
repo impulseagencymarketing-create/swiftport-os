@@ -8,6 +8,7 @@ const calendarEvents=cases.map((c,i)=>({id:`EV-${i}`,expediente:c.id,transporte:
 let data={cases,calendarEvents,transports:calendarEvents.map(e=>({...e,id:e.transporte,conductor:e.asignado,ruta:`${e.origen} → ${e.destino}`})),warehouseEntries:[],customs:[],providers:[],vessels:[]};
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const errors=[];
+let failVehicleSave=false;
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await page.clock.install({time:new Date('2026-10-31T12:00:00+01:00')});
@@ -17,7 +18,7 @@ try{
  await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;let body={ok:true};
   if(path==='/api/auth/me.php')body={authenticated:true,csrfToken:'test',user:{id:'test',fullName:'Test Driver',roles:['admin','operations']}};
-  else if(path==='/api/operational.php'){if(req.method()==='PUT')data=req.postDataJSON().data;body={data};}
+  else if(path==='/api/operational.php'){if(req.method()==='PUT'&&failVehicleSave){failVehicleSave=false;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'No se pudo guardar el vehículo de prueba'})});}if(req.method()==='PUT')data=req.postDataJSON().data;body={ok:true,data};}
   else if(path==='/api/users/directory.php')body={users:[{id:'test',fullName:'Test Driver',roles:['operations','driver']}]};
   else if(path==='/api/finance.php')body={caseAmounts:{},clients:[],invoices:[]};
   else if(path==='/api/clients/directory.php')body={clients:[]};
@@ -36,7 +37,7 @@ try{
  await page.getByRole('button',{name:'Hoy',exact:true}).click();
  await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
  await page.screenshot({path:'../outputs/calendar-pending-dark.png'});
- assert.ok(await strip.evaluate(el=>el.getBoundingClientRect().height<420));
+ assert.ok(await strip.evaluate(el=>el.getBoundingClientRect().height<480));
  await strip.locator('[data-pending-event="EV-0"]').getByRole('button',{name:'Asignar fecha y hora'}).click();
  const modal=page.locator('.calendar-event-modal');
  await modal.locator('[name="fecha"]').fill('2026-10-31');await modal.locator('[name="inicio"]').fill('14:00');await modal.locator('[name="fin"]').fill('15:00');
@@ -48,12 +49,36 @@ try{
  assert.equal(data.transports.find(e=>e.id==='TR-0').costVehicleId,'truck');assert.equal(data.transports.find(e=>e.id==='TR-0').distanceKm,'120');
  await page.reload();await openCalendar();assert.equal(await strip.locator('[data-pending-event]').count(),3);
  const timed=page.locator('.calendar-event').filter({hasText:'NO DATE'});await timed.waitFor();
+ const quickVehicle=timed.getByLabel('Vehículo del servicio',{exact:true});
+ assert.equal(await quickVehicle.inputValue(),'truck');
+ failVehicleSave=true;
+ await quickVehicle.selectOption('dacia');
+ await timed.getByRole('alert').waitFor();
+ assert.equal(data.transports.find(e=>e.id==='TR-0').costVehicleId,'truck','Failed saves preserve the stored vehicle');
+ assert.equal(await quickVehicle.inputValue(),'truck');
+ await quickVehicle.selectOption('dacia');
+ await page.waitForResponse(r=>r.url().endsWith('/api/operational.php')&&r.request().method()==='PUT');
+ assert.equal(await modal.count(),0,'Vehicle selector must not open the case or editor');
+ assert.equal(data.transports.find(e=>e.id==='TR-0').costVehicleId,'dacia');
+ assert.equal(data.transports.find(e=>e.id==='TR-0').distanceKm,'120','Quick assignment preserves kilometres');
+ await page.reload();await openCalendar();await timed.waitFor();
+ assert.equal(await quickVehicle.inputValue(),'dacia');
+ const controls=await timed.locator('.calendar-service-assignment select').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom}}));
+ assert.ok(controls[1].top>=controls[0].bottom,'Vehicle must be below driver');
+ await timed.scrollIntoViewIfNeeded();
+ await page.screenshot({path:'../outputs/calendar-vehicle-selector.png',animations:'disabled'});
  await timed.getByRole('button',{name:'Editar servicio',exact:true}).click();
  await modal.getByRole('button',{name:'Quitar fecha y hora',exact:true}).click();
  await modal.getByRole('button',{name:'Guardar transporte',exact:true}).click();
  await page.waitForFunction(()=>document.querySelectorAll('[data-pending-event]').length===4);
  await page.reload();await openCalendar();assert.equal(data.calendarEvents.find(e=>e.id==='EV-0').fecha,'');
  assert.equal(data.calendarEvents.filter(e=>e.id==='EV-0').length,1);
+ const pendingVehicle=strip.locator('[data-pending-event="EV-0"]').getByLabel('Vehículo del servicio',{exact:true});
+ assert.equal(await pendingVehicle.inputValue(),'dacia');
+ await pendingVehicle.selectOption('external');
+ await page.waitForResponse(r=>r.url().endsWith('/api/operational.php')&&r.request().method()==='PUT');
+ assert.equal(data.transports.find(e=>e.id==='TR-0').costVehicleId,'external');
+ assert.equal(data.transports.find(e=>e.id==='TR-0').vehiculo,'Externo / otro');
  await page.setViewportSize({width:390,height:844});
  assert.ok(await strip.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await page.screenshot({path:'../outputs/calendar-pending-mobile.png',animations:'disabled'});

@@ -1697,3 +1697,9 @@
 :root[data-theme="dark"] .calendar-period-summary article{background:#131f2c;border-color:var(--line);box-shadow:0 8px 22px rgba(0,0,0,.16)}
 @media(max-width:1050px){.calendar-period-summary{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:720px){.calendar-period-summary{display:flex;overflow-x:auto;gap:8px;padding-bottom:3px;scrollbar-width:none}.calendar-period-summary article{min-width:155px;padding:11px 12px}.calendar-period-summary b{font-size:19px}}
+/* Keep both quick assignments below the service, without covering its route. */
+.calendar-driver-quick.calendar-service-assignment{position:relative!important;left:auto;right:auto;bottom:auto;gap:7px;flex-shrink:0}
+.calendar-service-assignment>label{display:grid;gap:4px;min-width:0}
+.calendar-service-assignment>small[role="alert"]{color:var(--red,#b91c1c);white-space:normal}
+.calendar-event:has(>.calendar-service-assignment)>.calendar-event-open{padding-bottom:6px!important}
+.calendar-event.many-overlaps .calendar-service-assignment span{display:block!important}
