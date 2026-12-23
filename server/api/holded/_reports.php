@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/_cost_control.php';
 const REPORT_TYPES=[
     'issued'=>['invoices','approved'],'draft'=>['invoices','draft'],
     'received'=>['purchases','approved'],'purchaseDraft'=>['purchases','draft'],
@@ -31,10 +32,12 @@ function report_document(array $doc,string $type): array {
         $type=['received'=>'purchaseDraft','issued'=>'draft'][$type]??$type;
     }
     if(in_array($type,['credit','refund','receipt'],true)&&($status==='draft'||($doc['approval_status']??'')==='draft'))$amount=null;
-    return ['id'=>report_str($doc['id']??''),'kind'=>$type,'source'=>$origin,'refs'=>report_refs($doc),
+    $result=['id'=>report_str($doc['id']??''),'kind'=>$type,'source'=>$origin,'refs'=>report_refs($doc),
         'number'=>report_str($doc['document_number']??$doc['number']??''),'party'=>report_str($doc['contact_name']??$doc['supplier_name']??''),
         'day'=>substr(report_str($doc['date']??''),0,10),'amount'=>$amount,'currency'=>strtoupper(report_str($doc['currency']??'')),
         'status'=>$status,'void'=>in_array($status,['void','cancelled','canceled','deleted','rejected'],true)||!empty($doc['cancelled'])];
+    $result['signature']=hash('sha256',json_encode(array_intersect_key($result,array_flip(['id','kind','refs','number','party','day','amount','currency','void'])),JSON_THROW_ON_ERROR));
+    return $result;
 }
 function report_page(string $kind,string $cursor,string $key): array {
     [$path,$approval]=REPORT_TYPES[$kind];
@@ -67,6 +70,8 @@ function report_context(PDO $pdo): array {
     foreach($state['cases'] as &$case)if(empty($case['gastos'])&&!empty($case['expenses']))$case['gastos']=$case['expenses'];
     unset($case);
     $state=expense_project($state,expense_load_imports($pdo));
+    $controls=cost_control_load($pdo);$vehicles=$controls['vehicles']??[];
+    $services=cost_services($state);
     $cases=[];$invoices=[];$exports=[];
     foreach($state['cases'] as $a){
         $flow=$a['operationalFlow']??[];
@@ -74,8 +79,15 @@ function report_context(PDO $pdo): array {
         $cancel=in_array($status,['cancelado','cancelada','cancelled','canceled'],true)||!empty($a['caseCancellation']['cancelledAt'])||!empty($a['caseCancellation']['sentToBilling']);
         $done=!$cancel&&(in_array($status,['completado','cerrado','closed','completed'],true)||in_array($flow['delivery']??false,[true,1,'1'],true)||in_array($flow['pod']??false,[true,1,'1'],true));
         $costs=[];
-        foreach($a['gastos']??$a['expenses']??[] as $g){
-            $costs[]=array_intersect_key($g,array_flip(['importe','amount','proveedor','invoiceNumber','fecha','holdedId','concepto','currency']));
+        foreach($a['gastos']??$a['expenses']??[] as $i=>$g){
+            $id=(string)($g['id']??'legacy-'.$i);
+            $review=$controls['review:'.hash('sha256',$a['id'].'|'.$id)]??null;
+            $row=array_intersect_key($g,array_flip(['id','importe','amount','proveedor','invoiceNumber','fecha','holdedId','concepto','currency','receiptVerified','source','origin','attachment','allocation','nota','category']));
+            $row['id']=$id;$row['signature']=cost_signature($g);
+            $row['receiptVerified']=$review?($review['signature']===$row['signature']&&$review['reviewed']===true):($g['receiptVerified']??false)===true;
+            $row['review']=$review&&$review['signature']===$row['signature']?$review:null;
+            if(empty($g['attachment']['url'])&&empty($g['holdedId']))$row['receiptVerified']=false;
+            $costs[]=$row;
         }
         $cases[]=['id'=>$a['id'],'buque'=>$a['buque']??'','cliente'=>$a['cliente']??'','done'=>$done,'estado'=>$a['estado']??'','costs'=>$costs];
     }
@@ -92,7 +104,11 @@ function report_context(PDO $pdo): array {
             'proforma'=>$a['holdedId']??$export['holdedId']??'','finalId'=>$a['holdedInvoiceId']??'','number'=>$a['holdedInvoiceNumber']??'',
             'day'=>$a['fechaFactura']??$a['holdedIssueDate']??'','currency'=>$a['currency']??$a['moneda']??'EUR','cost'=>$a['coste']??null];
     }
-    return compact('cases','invoices');
+    $fuel=cost_fuel($services,$cases,$vehicles);
+    foreach($cases as &$c)$c['estimates']=$fuel[$c['id']]??[];
+    unset($c);
+    $documentReviews=array_filter($controls,static fn($k)=>str_starts_with($k,'holded-review:'),ARRAY_FILTER_USE_KEY);
+    return compact('cases','invoices','services','vehicles','documentReviews');
 }
 // Same legacy read API used by holded/status.php. Never issue document mutations.
 function report_legacy_document(array $doc,string $kind): array {

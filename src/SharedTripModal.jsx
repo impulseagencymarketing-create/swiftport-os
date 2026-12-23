@@ -1,3 +1,5 @@
+import VehicleCostFields from './VehicleCostFields.jsx';
+import {vehicleCostFields} from './vehicleCosts.mjs';
 import React,{useState} from 'react';
 import {X,Plus,Truck,Save} from 'lucide-react';
 import TransportAssigneeSelect from './TransportAssigneeSelect.jsx';
@@ -12,7 +14,7 @@ export default function SharedTripModal({item={},cases,transports,team,providers
   const stopChange=(index,patch)=>setForm(f=>({...f,stops:f.stops.map((s,i)=>i===index?{...s,...patch}:s)}));
   let shares=null,costError='';try{shares=allocateTripCost(form.cost,form.stops,form.costMode)}catch(e){costError=e.message}
   const chooseCase=(index,id)=>{const c=cases.find(c=>c.id===id);stopChange(index,{expediente:id,transportId:'',destino:c?`BUQUE ${c.buque} · ${c.puerto||''}`:'',cargo:c?.resumenMercancia||'',waiting:undefined,observacion:''})};
-  const chooseTransport=(index,id)=>{const t=transports.find(t=>t.id===id);if(!t){stopChange(index,{transportId:'',waiting:undefined});return}stopChange(index,{transportId:id,waiting:t.waiting,origen:t.origen||'',destino:t.destino||'',cargo:t.sharedCargo||cases.find(c=>c.id===t.expediente)?.resumenMercancia||'',observacion:t.observacion||''});if(index===0&&!form.id)setForm(f=>({...f,fecha:t.fecha||'',inicio:t.inicio||'',fin:t.fin||'',asignado:t.conductor||'Sin asignar',proveedorId:t.proveedorId||'',vehiculo:t.vehiculo||''}))};
+  const chooseTransport=(index,id)=>{const t=transports.find(t=>t.id===id);if(!t){stopChange(index,{transportId:'',waiting:undefined});return}stopChange(index,{transportId:id,waiting:t.waiting,origen:t.origen||'',destino:t.destino||'',cargo:t.sharedCargo||cases.find(c=>c.id===t.expediente)?.resumenMercancia||'',observacion:t.observacion||''});if(index===0&&!form.id)setForm(f=>({...f,...vehicleCostFields(t),fecha:t.fecha||'',inicio:t.inicio||'',fin:t.fin||'',asignado:t.conductor||'Sin asignar',proveedorId:t.proveedorId||'',vehiculo:t.vehiculo||''}))};
   const save=async e=>{e.preventDefault();setError('');if(costError){setError(costError);return}setBusy(true);try{await submit({sharedTripDraft:form});close()}catch(e){setError(e.message||'No se pudo guardar el viaje. Tus cambios siguen aquí.')}finally{setBusy(false)}};
   return <div className="modal-backdrop"><section className="modal shared-trip-modal" role="dialog" aria-modal="true" aria-label="Transporte compartido">
     <header className="modal-head"><div><span className="overline">Un viaje · varias entregas</span><h2>{form.id?'Editar viaje compartido':'Crear / unir transporte compartido'}</h2><p>Un transporte en calendario. Mercancía, entrega y facturación independientes para cada buque.</p></div><button type="button" className="icon-button" aria-label="Cerrar" disabled={busy} onClick={close}><X/></button></header>
@@ -23,7 +25,7 @@ export default function SharedTripModal({item={},cases,transports,team,providers
         <label className="field"><span>Hora inicio</span><input type="time" value={form.inicio} onChange={e=>change('inicio',e.target.value)}/></label>
         <label className="field"><span>Hora fin</span><input type="time" value={form.fin} onChange={e=>change('fin',e.target.value)}/></label>
         <label className="field"><span>Conductor / transportista del viaje</span><TransportAssigneeSelect driver={form.asignado} providerId={form.proveedorId} team={team} providers={providers} onChange={assignment=>setForm(f=>({...f,...assignment}))}/></label>
-        <label className="field"><span>Vehículo / matrícula</span><input value={form.vehiculo} onChange={e=>change('vehiculo',e.target.value)}/></label>
+        <VehicleCostFields value={form} weight={form.stops.reduce((n,s)=>n+(Number(cases.find(c=>c.id===s.expediente)?.peso)||0),0)} onChange={patch=>setForm(f=>({...f,...patch}))}/>
       </div>
       <h3>Entregas del viaje · orden de las paradas</h3>
       {form.stops.map((stop,index)=>{const current=transports.find(t=>t.id===stop.transportId);return <article className="shared-trip-stop" key={index} data-trip-stop={index}>

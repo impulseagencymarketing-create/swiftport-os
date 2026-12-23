@@ -70,8 +70,10 @@ function expense_project(array $state, array $imports): array {
                 'concepto' => $invoice['concept'], 'importe' => $allocation['amount'],
                 'nota' => 'Factura ' . $invoice['number'] . ' · Repartida entre ' . count($import['allocations']) . ' expediente(s). ' . ($invoice['notes'] ?? ''),
                 'category' => $invoice['category'] ?? 'Otros', 'billable' => false,
-                'paymentStatus' => 'Pendiente', 'receiptVerified' => true,
+                'paymentStatus' => 'Pendiente', 'receiptVerified' => $import['receiptVerified'] ?? true,
                 'invoiceNumber' => $invoice['number'], 'attachment' => $import['attachment'],
+                'holdedId' => $import['holdedId'] ?? '', 'allocation' => $import['allocation'] ?? null,
+                'origin' => $import['origin'] ?? 'scanner',
             ];
         }
     }

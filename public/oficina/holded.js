@@ -9,7 +9,7 @@ const hNumber=v=>{
  return s&&Number.isFinite(n)?n:null
 }
 function matchReports(context,documents,errors=[]){
- const byCase=new Map(context.cases.map(c=>[hKey(c.id),{...c,docs:[],local:[],issues:new Set()}]))
+ const byCase=new Map(context.cases.map(c=>[hKey(c.id),{...c,costs:(c.costs||[]).map(g=>({...g})),docs:[],local:[],issues:new Set()}]))
  const index=new Map(),add=(k,ref)=>{if(!k||k.endsWith(':'))return;if(!index.has(k))index.set(k,new Set());index.get(k).add(hKey(ref))}
  const keyExpense=(number,party)=>number&&party?'expense:'+hKey(party)+'|'+hKey(number):''
  const seen=new Map()
@@ -39,7 +39,13 @@ function matchReports(context,documents,errors=[]){
    const c=byCase.get(ref)
    if(!c)continue
    if(refs.size>1){
-    const allocated=!sale&&c.costs.some(g=>keyExpense(g.invoiceNumber,g.proveedor)&&keyExpense(g.invoiceNumber,g.proveedor)===keyExpense(d.number,d.party))
+    const matches=g=>g.holdedId===d.id||keyExpense(g.invoiceNumber,g.proveedor)&&keyExpense(g.invoiceNumber,g.proveedor)===keyExpense(d.number,d.party)
+    const allocated=!sale&&c.costs.some(matches)
+    if(allocated){
+     for(const g of c.costs.filter(matches))g.linkedDocument=d
+     const all=[...byCase.values()].flatMap(x=>x.costs.filter(matches))
+     if(hKey(d.currency)!=='EUR'||hNumber(d.amount)==null||hRound(all.reduce((sum,g)=>sum+(hNumber(g.importe??g.amount)||0),0))!==hNumber(d.amount))c.issues.add('Diferencia entre compra y reparto')
+    }
     if(!allocated)c.issues.add('Documento con varios expedientes')
     continue
    }
@@ -62,7 +68,8 @@ function matchReports(context,documents,errors=[]){
    return hNumber(d.amount)
   }
   const revenue=hRound([...sales,...of('credit')].reduce((s,d)=>s+amount(d),0))
-  const costs=c.costs.map(g=>hNumber(g.importe??g.amount))
+  const ledger=c.costs.map(g=>({...g}));
+  const costs=ledger.map(g=>hNumber(g.importe??g.amount))
   if(costs.includes(null)||c.costs.some(g=>g.currency&&hKey(g.currency)!=='EUR'))c.issues.add('Gasto local sin verificar')
   const purchase=of('received','receipt','refund')
   const billKeys=new Set()
@@ -73,28 +80,33 @@ function matchReports(context,documents,errors=[]){
   }
   for(const d of purchase){
    const n=amount(d)
-   const linked=c.costs.filter(g=>g.holdedId===d.id||keyExpense(d.number,d.party)&&keyExpense(g.invoiceNumber,g.proveedor)===keyExpense(d.number,d.party))
+   const linked=ledger.filter(g=>g.holdedId===d.id||keyExpense(d.number,d.party)&&keyExpense(g.invoiceNumber,g.proveedor)===keyExpense(d.number,d.party))
    if(linked.length){
+    for(const g of linked)g.linkedDocument=d
     if(hRound(linked.reduce((s,g)=>s+(hNumber(g.importe??g.amount)||0),0))!==n)c.issues.add('Diferencia entre compra y gasto')
     continue
    }
    if(c.costs.some(g=>!g.invoiceNumber&&(!g.proveedor||hKey(g.proveedor)===hKey(d.party))&&hNumber(g.importe??g.amount)===n)){
     c.issues.add('Posible gasto duplicado');continue
    }
-   costs.push(n)
+   const review=context.documentReviews?.['holded-review:'+d.id],reviewed=Boolean(review&&review.signature===d.signature&&review.reviewed)
+   costs.push(n);ledger.push({id:"HOLDED-"+d.id,source:"holded",holdedId:d.id,invoiceNumber:d.number,proveedor:d.party,fecha:d.day,importe:hNumber(d.amount),currency:d.currency,concepto:holdedTypes[d.kind],receiptVerified:reviewed,review:reviewed?review:null,linkedDocument:d})
   }
-  if(!costs.length&&c.local.length===1&&hNumber(c.local[0].cost)>0)costs.push(hNumber(c.local[0].cost))
-  const cost=hRound(costs.reduce((s,n)=>s+(n||0),0))
-  if(!costs.length||costs.every(n=>n===0))c.issues.add('Sin costes verificados')
+  if(!costs.length&&c.local.length===1&&hNumber(c.local[0].cost)>0){const n=hNumber(c.local[0].cost);costs.push(n);ledger.push({id:'BILLING-'+c.local[0].id,source:'billing-summary',importe:n,concepto:'Coste agregado del borrador · Falta desglose y justificante',receiptVerified:false})}
+  const realCost=hRound(costs.reduce((s,n)=>s+(n||0),0))
+  const estimates=c.estimates||[],estimatedCost=hRound(estimates.reduce((s,g)=>s+(hNumber(g.importe)||0),0)),pendingFuel=estimates.filter(g=>hNumber(g.importe)==null).length
+  const cost=hRound(realCost+estimatedCost)
+  const unreviewed=ledger.filter(g=>g.receiptVerified!==true).length
+  if((!costs.length||costs.every(n=>n===0))&&!estimatedCost)c.issues.add('Sin costes registrados')
   if(!sales.length||revenue<=0)c.issues.add('Sin venta valorada')
   if(of('purchaseDraft').length)c.issues.add('Compra pendiente de aprobar')
   if(errors.length)c.issues.add('Lectura parcial de Holded')
   const profit=c.issues.size||!c.done&&!confirmed?null:hRound(revenue-cost)
   return {id:c.id,buque:c.buque,cliente:c.cliente,done:c.done,phase:confirmed?'Facturado':c.done?'Terminado pendiente':'En curso',source,
-   sales:!(converted&&!finals.length&&!invoiced.length)&&sales.length&&sales.every(d=>hKey(d.currency)==='EUR'&&hNumber(d.amount)!=null)?revenue:null,cost:costs.length&&!costs.includes(null)&&!c.issues.has('Divisa o base sin verificar')&&!c.issues.has('Gasto local sin verificar')?cost:null,profit:c.done||confirmed?profit:null,rate:profit==null||!c.done&&!confirmed?null:hRound(100*profit/revenue),
-   day:sales.map(d=>d.day).filter(Boolean).sort().at(-1)||'',reason:[...c.issues].join(' · '),costs:c.costs}
+   sales:!(converted&&!finals.length&&!invoiced.length)&&sales.length&&sales.every(d=>hKey(d.currency)==='EUR'&&hNumber(d.amount)!=null)?revenue:null,cost:(costs.length||estimatedCost>0)&&!costs.includes(null)&&!c.issues.has('Divisa o base sin verificar')&&!c.issues.has('Gasto local sin verificar')?cost:null,profit:c.done||confirmed?profit:null,rate:profit==null||!c.done&&!confirmed?null:hRound(100*profit/revenue),
+   day:sales.map(d=>d.day).filter(Boolean).sort().at(-1)||'',reason:[...c.issues].join(' · '),costs:[...ledger,...estimates],realCost,estimatedCost,pendingFuel,unreviewed,reviewState:!ledger.length?'Sin gastos registrados':unreviewed?'Pendiente de revisión':c.issues.size?'Revisado con incidencias':'Justificantes revisados'}
  })
- return {cases,docs,errors,at:new Date().toLocaleTimeString('es-ES')}
+ return {cases,docs,errors,context,at:new Date().toLocaleTimeString('es-ES')}
 }
 let reportCache=null,reportJob=null,reportAbort=null
 function forgetReports(){reportAbort?.abort();reportAbort=null;reportCache=null;reportJob=null}

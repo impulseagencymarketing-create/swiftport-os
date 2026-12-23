@@ -7,6 +7,21 @@ const record={id:ref,done:true,buque:'Atlas',cliente:'Norte',costs:[{importe:40}
 const ctx={cases:[record],invoices:[{id:'D1',amount:125,refs:[ref],currency:'EUR',proforma:'P'}]}
 const doc=(kind,id,amount,extra={})=>({kind,id,amount,currency:'EUR',refs:[],party:'Norte',...extra})
 const result=(docs,c=ctx,issues=[])=>sandbox.matchReports(c,docs,issues).cases[0]
+test('Cost drill-down reconciles every source and never infers verification from amount',()=>{
+ const r=result([doc('received','PURCHASE',20,{refs:[ref]})]);
+ assert.equal(r.costs.reduce((s,g)=>s+g.importe,0),r.cost);
+ assert.equal(r.unreviewed,2);assert.equal(r.reviewState,'Pendiente de revisión');
+ assert.equal(r.costs[1].linkedDocument.id,'PURCHASE');
+ const fuel={...ctx,cases:[{...record,estimates:[{importe:12,estimated:true},{importe:null,estimated:true}]}]};
+ const f=result([],fuel);assert.equal(f.cost,52);assert.equal(f.profit,73);assert.equal(f.pendingFuel,1);assert.equal(f.estimatedCost,12);
+});
+test('Shared purchase allocations reconcile globally without counting invoice twice',()=>{
+ const cost=n=>({importe:n,proveedor:'Restaurant',invoiceNumber:'F1',holdedId:'MEAL'});
+ const c={cases:[{...record,costs:[cost(10)]},{...record,id:'SW-2026-002',costs:[cost(20)]}],invoices:ctx.invoices};
+ const meal=doc('received','MEAL',30,{party:'Restaurant',number:'F1'});
+ let r=result([meal],c);assert.equal(r.cost,10);assert.equal(r.costs[0].linkedDocument.id,'MEAL');assert.equal(r.profit,115);
+ r=result([{...meal,amount:35}],c);assert.equal(r.profit,null);assert.match(r.reason,/Diferencia entre compra y reparto/);
+});
 test('Terminado sin factura, prioridad de venta y vinculación por origen',()=>{
  const pro=doc('proforma','P',150),draft=doc('draft','D',100,{refs:[ref]})
  assert.equal(result([]).profit,85)

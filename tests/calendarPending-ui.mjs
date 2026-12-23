@@ -40,10 +40,12 @@ try{
  await strip.locator('[data-pending-event="EV-0"]').getByRole('button',{name:'Asignar fecha y hora'}).click();
  const modal=page.locator('.calendar-event-modal');
  await modal.locator('[name="fecha"]').fill('2026-10-31');await modal.locator('[name="inicio"]').fill('14:00');await modal.locator('[name="fin"]').fill('15:00');
+ await modal.getByLabel('Vehículo del servicio',{exact:true}).selectOption('truck');await modal.getByLabel('Kilómetros totales del viaje',{exact:true}).fill('120');
  await modal.getByRole('button',{name:'Guardar transporte',exact:true}).click();
  await page.waitForFunction(()=>document.querySelectorAll('[data-pending-event]').length===3);
  assert.equal(data.calendarEvents.find(e=>e.id==='EV-0').scheduleStatus,'confirmed');
  assert.equal(data.transports.find(e=>e.id==='TR-0').inicio,'14:00');
+ assert.equal(data.transports.find(e=>e.id==='TR-0').costVehicleId,'truck');assert.equal(data.transports.find(e=>e.id==='TR-0').distanceKm,'120');
  await page.reload();await openCalendar();assert.equal(await strip.locator('[data-pending-event]').count(),3);
  const timed=page.locator('.calendar-event').filter({hasText:'NO DATE'});await timed.waitFor();
  await timed.getByRole('button',{name:'Editar servicio',exact:true}).click();

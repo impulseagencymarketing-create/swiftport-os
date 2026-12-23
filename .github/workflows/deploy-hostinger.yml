@@ -51,6 +51,9 @@ jobs:
           node --test tests/notificationPolicy.test.mjs
           node --test tests/expenseMath.test.mjs tests/invoiceDraftLines.test.mjs tests/invoiceTransportDescription.test.mjs tests/limaniPortRates.test.mjs tests/warehouseSearch.test.mjs tests/warehouseArchive.test.mjs tests/overtime.test.mjs
           php tests/expense-service.test.php
+          php tests/cost-control.test.php
+          php tests/holded-reports.test.php
+          node --test tests/office-holded.test.cjs tests/vehicleCosts.test.mjs
           php tests/warehouse-archive.test.php
           php tests/captain-contact-import.test.php
           node --test tests/captain-whatsapp.test.mjs
